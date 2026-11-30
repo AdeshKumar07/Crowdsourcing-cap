@@ -34,7 +34,7 @@ export function GovernmentOverview({
       ])
       setSummary(queueRes.summary)
       setQueue(queueRes.data)
-      setPriorityDist(govAnalytics.data.priorityDistribution)
+      setPriorityDist(govAnalytics.data.byDecision)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load government overview.')
     } finally {

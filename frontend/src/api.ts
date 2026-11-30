@@ -706,3 +706,15 @@ export function updateAdminUserRoles(token: string, userId: string, roles: impor
   })
 }
 
+
+export function sendAssistantMessage(payload: {
+  message: string
+  currentPath?: string
+  userRole?: string
+  history?: { role: 'user' | 'assistant'; content: string }[]
+}) {
+  return api<{ data: { reply: string; modelName: string } }>('/api/ai/chat', '', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

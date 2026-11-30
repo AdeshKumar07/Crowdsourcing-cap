@@ -53,7 +53,7 @@ export function UniversityOverview({
   if (error) return <ErrorState message={error} onRetry={() => void load()} />
 
   const primaryUni = universities[0] ?? null
-  const totalMembers = universities.reduce((acc, u) => acc + (u._count?.members ?? 0), 0)
+  const totalMembers = universities.reduce((acc, u) => acc + (u._count?.memberships ?? 0), 0)
 
   return (
     <section className="db-overview">
@@ -70,8 +70,8 @@ export function UniversityOverview({
 
       <div className="stats-grid">
         <DashboardStatCard
-          label="VERIFICATION STATUS"
-          value={primaryUni ? primaryUni.verificationStatus : 'Not Registered'}
+          label="INSTITUTION STATUS"
+          value={primaryUni ? (primaryUni.isActive ? 'Active' : 'Inactive') : 'Not Registered'}
         />
         <DashboardStatCard label="INSTITUTIONS" value={universities.length} />
         <DashboardStatCard label="APPROVED MEMBERS" value={totalMembers} />

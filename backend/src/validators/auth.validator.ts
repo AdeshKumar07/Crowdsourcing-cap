@@ -37,7 +37,22 @@ export const loginSchema = z
   })
   .strict();
 
+export const verifyEmailOtpSchema = z
+  .object({
+    email: emailSchema,
+    otp: z.string().trim().regex(/^\d{6}$/, "OTP must be a 6-digit code."),
+  })
+  .strict();
+
+export const resendOtpSchema = z
+  .object({
+    email: emailSchema,
+  })
+  .strict();
+
 export type PublicRegisterRole = (typeof PUBLIC_REGISTER_ROLES)[number];
 export type LoginRole = (typeof LOGIN_ROLES)[number];
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type VerifyEmailOtpInput = z.infer<typeof verifyEmailOtpSchema>;
+export type ResendOtpInput = z.infer<typeof resendOtpSchema>;

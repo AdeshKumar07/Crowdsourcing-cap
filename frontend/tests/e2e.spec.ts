@@ -12,9 +12,15 @@ test.describe('SIH26043 Public Landing, Auth Routing & Role-Based Dashboard E2E'
       if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`)
     })
 
-    // 1. Public landing page at /
+    // 1. Public landing page at / + global chatbot widget
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Make Local Problems Impossible to Ignore.')
+    await expect(page.getByRole('button', { name: 'Toggle ChallengeCommons Assistant' })).toBeVisible()
+    await page.getByRole('button', { name: 'Toggle ChallengeCommons Assistant' }).click()
+    await expect(page.getByRole('region', { name: 'ChallengeCommons Assistant' })).toBeVisible()
+    await page.getByRole('button', { name: 'How does email OTP verification work?' }).click()
+    await expect(page.locator('.cb-msg.bot').nth(1)).toBeVisible({ timeout: 15000 })
+    await page.getByRole('button', { name: 'Close assistant' }).click()
     for (const vp of [
       { width: 1280, height: 800 },
       { width: 768, height: 1024 },

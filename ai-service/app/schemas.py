@@ -112,3 +112,21 @@ class RecommendUniversitiesResponse(BaseModel):
     recommendations: list[UniversityRecommendation] = Field(default_factory=list)
     model_name: str
     model_version: str
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1500)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    current_path: str | None = Field(default=None, max_length=120)
+    user_role: str | None = Field(default=None, max_length=60)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=8)
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    model_name: str
+    model_version: str

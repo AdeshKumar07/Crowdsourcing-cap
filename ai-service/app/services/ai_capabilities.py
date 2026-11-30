@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.schemas import (
+    ChatRequest,
+    ChatResponse,
     ClassifyRequest,
     ClassifyResponse,
     DuplicateCandidateMatch,
@@ -235,6 +237,44 @@ async def recommend_universities(
 
     return RecommendUniversitiesResponse(
         recommendations=filtered[:5],
+        model_name=settings.gemini_model,
+        model_version=MODEL_VERSION,
+    )
+
+
+class _RawChatOutput(BaseModel):
+    reply: str = Field(min_length=1, max_length=2000)
+
+
+async def chat_with_assistant(client: GeminiClient, settings: Settings, req: ChatRequest) -> ChatResponse:
+    system_instruction = (
+        "You are the ChallengeCommons (SIH26043) Platform Assistant. Help users understand and navigate "
+        "this specific platform clearly, concisely, and accurately.\n\n"
+        "Platform facts:\n"
+        "- ChallengeCommons connects 7 roles: Citizen (submit & track challenges), Government Authority "
+        "(GOVERNMENT_REVIEWER: validate, prioritize, approve/reject challenges; public signup requires admin approval), "
+        "University Representative (UNIVERSITY_ADMIN: manage institution profile, approve members, sponsor teams), "
+        "Student (STUDENT: join teams, build proposals/milestones/deliverables), Faculty Mentor (FACULTY_MENTOR: guide teams & review progress), "
+        "Industry Partner (INDUSTRY_PARTNER: offer mentorship, funding, and resources), and Platform Admin (PLATFORM_ADMIN: user/role governance & monitoring).\n"
+        "- Registration requires selecting a role and verifying email with a 6-digit OTP sent to the user's inbox (expires in 10 minutes).\n"
+        "- Login verifies email, password, email verification, active status, and selected role, then redirects to the role-specific dashboard (/dashboard/<role>).\n"
+        "- Core workflow: 1) Citizen submits challenge -> 2) AI classifies/prioritizes/checks duplicates & Government Authority validates -> "
+        "3) Universities, Students, Mentors, and Industry collaborate in teams -> 4) Proposals become Projects with milestones, deliverables, and analytics.\n"
+        "- Never invent platform metrics, fake records, or private user data, and never claim capabilities outside ChallengeCommons."
+    )
+    payload = {
+        "current_path": req.current_path,
+        "user_role": req.user_role,
+        "history": [m.model_dump() for m in req.history[-6:]],
+        "question": req.message,
+    }
+    raw = await client.generate_structured(
+        system_instruction=system_instruction,
+        user_content=f"ASSISTANT_CONTEXT_JSON:\n{json.dumps(payload, ensure_ascii=False)}",
+        response_schema=_RawChatOutput,
+    )
+    return ChatResponse(
+        reply=raw.reply.strip(),
         model_name=settings.gemini_model,
         model_version=MODEL_VERSION,
     )

@@ -427,3 +427,46 @@ export async function decideUniversityMatchReview(id: string, reviewerId: string
     data: { reviewState: decision, reviewedById: reviewerId, reviewedAt: new Date() },
   });
 }
+
+const chatResponseSchema = z.object({
+  reply: z.string(),
+  model_name: z.string(),
+  model_version: z.string(),
+});
+
+function fallbackPlatformReply(message: string): string {
+  const q = message.toLowerCase();
+  if (q.includes("otp") || q.includes("verif") || q.includes("register") || q.includes("account")) {
+    return "To create an account, open /register, choose your role (Citizen, Student, Faculty Mentor, University Representative, Government Authority, or Industry Partner), and enter the 6-digit OTP sent to your email (valid for 10 minutes). Government Authority accounts also require administrator approval before sign-in.";
+  }
+  if (q.includes("role") || q.includes("dashboard")) {
+    return "ChallengeCommons has 7 role-specific dashboards: Citizen (/dashboard/citizen), Government Authority (/dashboard/government), University (/dashboard/university), Student (/dashboard/student), Faculty Mentor (/dashboard/mentor), Industry Partner (/dashboard/industry), and Platform Admin (/dashboard/admin).";
+  }
+  if (q.includes("challenge") || q.includes("submit")) {
+    return "Citizens submit societal challenges from the Citizen Workspace (Submit Challenge). AI assists with categorization, priority, and duplicate checks, and Government Authorities validate challenges before Universities, Students, Mentors, and Industry Partners collaborate on solutions.";
+  }
+  return "ChallengeCommons (SIH26043) connects Citizens, Government Authorities, Universities, Students, Faculty Mentors, and Industry Partners to turn societal challenges into tracked solutions. Ask me about registration & email OTP, roles, challenge submission, AI analysis, or project collaboration!";
+}
+
+export async function chatWithPlatformAssistant(input: {
+  message: string;
+  currentPath?: string | undefined;
+  userRole?: string | undefined;
+  history?: { role: "user" | "assistant"; content: string }[] | undefined;
+}): Promise<{ reply: string; modelName: string }> {
+  try {
+    const res = await postToAiService(
+      "/api/ai/chat",
+      {
+        message: input.message,
+        current_path: input.currentPath ?? null,
+        user_role: input.userRole ?? null,
+        history: input.history ?? [],
+      },
+      chatResponseSchema,
+    );
+    return { reply: res.reply, modelName: res.model_name };
+  } catch {
+    return { reply: fallbackPlatformReply(input.message), modelName: "platform-faq-fallback" };
+  }
+}

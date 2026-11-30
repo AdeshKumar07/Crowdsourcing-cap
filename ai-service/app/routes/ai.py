@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from app.config import Settings, load_settings
 from app.schemas import (
+    ChatRequest,
+    ChatResponse,
     ClassifyRequest,
     ClassifyResponse,
     DuplicateDetectRequest,
@@ -12,6 +14,7 @@ from app.schemas import (
     RecommendUniversitiesResponse,
 )
 from app.services.ai_capabilities import (
+    chat_with_assistant,
     classify_challenge,
     detect_duplicates,
     prioritize_challenge,
@@ -68,3 +71,12 @@ async def recommend_universities_endpoint(
 ) -> RecommendUniversitiesResponse:
     client = GeminiClient(settings)
     return await recommend_universities(client, settings, payload)
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat_endpoint(
+    payload: ChatRequest,
+    settings: Settings = Depends(verify_service_token),
+) -> ChatResponse:
+    client = GeminiClient(settings)
+    return await chat_with_assistant(client, settings, payload)

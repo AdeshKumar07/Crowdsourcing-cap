@@ -1,6 +1,14 @@
 import { rateLimit } from "express-rate-limit";
 import { Router } from "express";
-import { adminCheck, login, me, register, verify } from "../controllers/auth.controller.js";
+import {
+  adminCheck,
+  login,
+  me,
+  register,
+  resendOtpHandler,
+  verify,
+  verifyEmailOtpHandler,
+} from "../controllers/auth.controller.js";
 import { authenticate } from "../middlewares/authenticate.js";
 import { authorizeRoles } from "../middlewares/authorize-roles.js";
 import { AppRoleCode } from "../generated/prisma/enums.js";
@@ -24,6 +32,8 @@ const loginLimiter = rateLimit({
 });
 
 authRouter.post("/register", registrationLimiter, register);
+authRouter.post("/verify-email-otp", loginLimiter, verifyEmailOtpHandler);
+authRouter.post("/resend-verification-otp", registrationLimiter, resendOtpHandler);
 authRouter.post("/login", loginLimiter, login);
 authRouter.get("/me", authenticate, me);
 authRouter.get("/verify", authenticate, verify);

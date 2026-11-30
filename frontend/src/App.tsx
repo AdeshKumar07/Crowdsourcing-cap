@@ -10,6 +10,7 @@ import { IndustryPortal } from './components/IndustryPortal'
 import { LandingPage } from './components/LandingPage'
 import { MentorPortal } from './components/MentorPortal'
 import { NotificationCenter } from './components/NotificationCenter'
+import { PlatformChatbot } from './components/PlatformChatbot'
 import { ProjectsPortal } from './components/ProjectsPortal'
 import { StudentPortal } from './components/StudentPortal'
 import { SubmitChallenge } from './components/SubmitChallenge'
@@ -180,21 +181,31 @@ export function App() {
     return () => window.removeEventListener('sih:auth-expired', onExpired)
   }, [navigate])
 
+  const chatbot = <PlatformChatbot currentPath={pathname} userRole={currentUser?.roles[0]} />
+
   if (pathname === '/') {
-    return <LandingPage isAuthenticated={Boolean(token)} onNavigate={navigate} onSignOut={signOut} />
+    return (
+      <>
+        <LandingPage isAuthenticated={Boolean(token)} onNavigate={navigate} onSignOut={signOut} />
+        {chatbot}
+      </>
+    )
   }
 
   if (!token) {
     return (
-      <AuthScreen
-        initialMode={pathname === '/register' ? 'register' : 'login'}
-        onAuthenticated={(nextToken, roles) => {
-          setToken(nextToken)
-          setSection('overview')
-          navigate(dashboardPathForRole(primaryRoleForUser(roles)))
-        }}
-        onNavigate={navigate}
-      />
+      <>
+        <AuthScreen
+          initialMode={pathname === '/register' ? 'register' : 'login'}
+          onAuthenticated={(nextToken, roles) => {
+            setToken(nextToken)
+            setSection('overview')
+            navigate(dashboardPathForRole(primaryRoleForUser(roles)))
+          }}
+          onNavigate={navigate}
+        />
+        {chatbot}
+      </>
     )
   }
 
@@ -498,6 +509,8 @@ export function App() {
           }}
         />
       )}
+
+      {chatbot}
     </>
   )
 }

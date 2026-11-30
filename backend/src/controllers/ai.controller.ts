@@ -4,6 +4,7 @@ import { getPrisma } from "../config/database.js";
 import {
   AiForbiddenError,
   AiNotFoundError,
+  chatWithPlatformAssistant,
   decideClassificationReview,
   decideDuplicateReview,
   decideUniversityMatchReview,
@@ -12,7 +13,7 @@ import {
   recommendChallengeUniversities,
   runChallengeClassificationAndPriority,
 } from "../services/ai.service.js";
-import { aiReviewDecisionSchema, aiTargetIdSchema } from "../validators/ai.validator.js";
+import { aiChatSchema, aiReviewDecisionSchema, aiTargetIdSchema } from "../validators/ai.validator.js";
 
 const staffRoles: AppRoleCode[] = [AppRoleCode.GOVERNMENT_REVIEWER, AppRoleCode.PLATFORM_ADMIN];
 
@@ -64,5 +65,11 @@ export async function reviewUniversityMatch(request: Request, response: Response
   const { id } = aiTargetIdSchema.parse(request.params);
   const { decision } = aiReviewDecisionSchema.parse(request.body);
   const data = await decideUniversityMatchReview(id, request.auth!.userId, decision as AIReviewState);
+  response.status(200).json({ data });
+}
+
+export async function chatAssistant(request: Request, response: Response): Promise<void> {
+  const input = aiChatSchema.parse(request.body);
+  const data = await chatWithPlatformAssistant(input);
   response.status(200).json({ data });
 }

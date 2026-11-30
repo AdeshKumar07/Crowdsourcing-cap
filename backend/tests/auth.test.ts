@@ -1,7 +1,13 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { hashPassword, signAccessToken } from "../src/utils/auth.js";
 import { registerSchema } from "../src/validators/auth.validator.js";
+
+const sendVerificationOtpEmailMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../src/services/email.service.js", () => ({
+  sendVerificationOtpEmail: sendVerificationOtpEmailMock,
+}));
 
 const prisma = vi.hoisted(() => ({
   user: {
@@ -11,6 +17,13 @@ const prisma = vi.hoisted(() => ({
     update: vi.fn(),
   },
   role: { findUnique: vi.fn() },
+  emailVerificationOtp: {
+    updateMany: vi.fn(async () => ({ count: 0 })),
+    create: vi.fn(async () => ({ id: "otp-id" })),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+  },
+  $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
 }));
 
 vi.mock("../src/config/database.js", () => ({ getPrisma: () => prisma }));
@@ -102,7 +115,7 @@ describe("authentication and authorization", () => {
   });
 
   it("returns a conflict for an already-registered normalized email", async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: userId });
+    prisma.user.findUnique.mockResolvedValue({ id: userId, emailVerifiedAt: new Date() });
     const response = await request(app).post("/api/auth/register").send({
       name: "Example Person",
       email: "PERSON@EXAMPLE.COM",
@@ -192,6 +205,44 @@ describe("authentication and authorization", () => {
     });
     expect(adminLogin.status).toBe(200);
     expect(adminLogin.body.user.roles).toEqual(["PLATFORM_ADMIN"]);
+  });
+
+  it("blocks login for unverified email and verifies 6-digit OTP + platform chatbot", async () => {
+    const passwordHash = await hashPassword("Long secure password 123!");
+    prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, emailVerifiedAt: null, passwordHash });
+    const blocked = await request(app).post("/api/auth/login").send({
+      email: "person@example.com",
+      password: "Long secure password 123!",
+      role: "CITIZEN",
+    });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe("EMAIL_NOT_VERIFIED");
+
+    const otpHash = createHash("sha256").update("person@example.com:123456").digest("hex");
+    prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, emailVerifiedAt: null });
+    prisma.emailVerificationOtp.findFirst.mockResolvedValueOnce({
+      id: "otp-1",
+      otpHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    prisma.emailVerificationOtp.update.mockResolvedValueOnce({ id: "otp-1" });
+    prisma.user.update.mockResolvedValueOnce({ ...safeUser, emailVerifiedAt: new Date() });
+
+    const verifyOk = await request(app).post("/api/auth/verify-email-otp").send({
+      email: "person@example.com",
+      otp: "123456",
+    });
+    expect(verifyOk.status).toBe(200);
+    expect(verifyOk.body.verified).toBe(true);
+    expect(verifyOk.body.accessToken).toEqual(expect.any(String));
+
+    const chatRes = await request(app).post("/api/ai/chat").send({
+      message: "How does email OTP verification work?",
+      currentPath: "/register",
+    });
+    expect(chatRes.status).toBe(200);
+    expect(chatRes.body.data.reply.length).toBeGreaterThan(10);
   });
 
   it("requires authentication for profile access and returns a safe profile", async () => {

@@ -25,6 +25,12 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().optional(),
   SUPABASE_STORAGE_BUCKET: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -50,5 +56,11 @@ export const storageConfigured = Boolean(
   isConfiguredValue(env.SUPABASE_URL) &&
     isConfiguredValue(env.SUPABASE_STORAGE_BUCKET) &&
     isConfiguredValue(env.SUPABASE_SERVICE_ROLE_KEY),
+);
+
+export const smtpConfigured = Boolean(
+  isConfiguredValue(env.SMTP_HOST) &&
+    isConfiguredValue(env.SMTP_USER) &&
+    isConfiguredValue(env.SMTP_PASS),
 );
 

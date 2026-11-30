@@ -25,3 +25,17 @@ export class AccountInactiveError extends Error {
     this.name = "AccountInactiveError";
   }
 }
+
+export class EmailNotVerifiedError extends Error {
+  constructor() {
+    super("Please verify your email address with the OTP sent to your inbox before signing in.");
+    this.name = "EmailNotVerifiedError";
+  }
+}
+
+export class InvalidOtpError extends Error {
+  constructor() {
+    super("Invalid or expired verification OTP.");
+    this.name = "InvalidOtpError";
+  }
+}

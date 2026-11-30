@@ -1,19 +1,29 @@
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { AppRoleCode, UserStatus } from "../generated/prisma/enums.js";
 import { getPrisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { hashPassword, signAccessToken, verifyPassword } from "../utils/auth.js";
-import type { LoginInput, RegisterInput } from "../validators/auth.validator.js";
+import type {
+  LoginInput,
+  RegisterInput,
+  ResendOtpInput,
+  VerifyEmailOtpInput,
+} from "../validators/auth.validator.js";
 import {
   AccountInactiveError,
   DuplicateEmailError,
+  EmailNotVerifiedError,
   InvalidCredentialsError,
+  InvalidOtpError,
   RoleMismatchError,
 } from "./auth.errors.js";
+import { sendVerificationOtpEmail } from "./email.service.js";
 
 const publicUserSelect = {
   id: true,
   email: true,
   status: true,
+  emailVerifiedAt: true,
   profile: {
     select: {
       displayName: true,
@@ -32,6 +42,7 @@ type PublicUserRecord = {
   id: string;
   email: string;
   status: UserStatus;
+  emailVerifiedAt?: Date | null;
   profile: {
     displayName: string;
     bio: string | null;
@@ -64,14 +75,42 @@ function toSafeUser(user: PublicUserRecord): SafeUser {
   };
 }
 
+function hashOtp(email: string, otp: string): string {
+  return createHash("sha256").update(`${email}:${otp}`).digest("hex");
+}
+
+async function issueAndSendOtp(userId: string, email: string, name: string): Promise<void> {
+  const prisma = getPrisma();
+  const otp = String(randomInt(100000, 1000000));
+  const otpHash = hashOtp(email, otp);
+  const expiresAt = new Date(Date.now() + env.OTP_EXPIRY_MINUTES * 60_000);
+
+  if (prisma.emailVerificationOtp) {
+    await prisma.emailVerificationOtp.updateMany({
+      where: { userId, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    await prisma.emailVerificationOtp.create({
+      data: { userId, email, otpHash, expiresAt },
+    });
+    await sendVerificationOtpEmail({ to: email, name, otp, expiresInMinutes: env.OTP_EXPIRY_MINUTES });
+  }
+}
+
 export async function registerUser(input: RegisterInput): Promise<{
   user: SafeUser;
+  requiresEmailVerification: boolean;
   requiresApproval: boolean;
   approvalStatus: "APPROVED" | "PENDING_APPROVAL";
 }> {
   const prisma = getPrisma();
-  const existingUser = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-  if (existingUser) throw new DuplicateEmailError();
+  const existingUser = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true, emailVerifiedAt: true },
+  });
+  if (existingUser && existingUser.emailVerifiedAt !== null) {
+    throw new DuplicateEmailError();
+  }
 
   const requestedRole = input.role as AppRoleCode;
   if (requestedRole === AppRoleCode.PLATFORM_ADMIN) {
@@ -84,18 +123,39 @@ export async function registerUser(input: RegisterInput): Promise<{
   const requiresApproval = requestedRole === AppRoleCode.GOVERNMENT_REVIEWER;
   const passwordHash = await hashPassword(input.password);
   try {
-    const user = await prisma.user.create({
-      data: {
-        email: input.email,
-        passwordHash,
-        status: requiresApproval ? UserStatus.SUSPENDED : UserStatus.ACTIVE,
-        profile: { create: { displayName: input.name } },
-        roles: { create: { role: { connect: { id: assignedRole.id } } } },
-      },
-      select: publicUserSelect,
-    });
+    let user: PublicUserRecord;
+    if (existingUser) {
+      user = await prisma.$transaction(async (tx) => {
+        await tx.userRole.deleteMany({ where: { userId: existingUser.id } });
+        return tx.user.update({
+          where: { id: existingUser.id },
+          data: {
+            passwordHash,
+            status: requiresApproval ? UserStatus.SUSPENDED : UserStatus.ACTIVE,
+            profile: { upsert: { create: { displayName: input.name }, update: { displayName: input.name } } },
+            roles: { create: { role: { connect: { id: assignedRole.id } } } },
+          },
+          select: publicUserSelect,
+        });
+      });
+    } else {
+      user = await prisma.user.create({
+        data: {
+          email: input.email,
+          passwordHash,
+          status: requiresApproval ? UserStatus.SUSPENDED : UserStatus.ACTIVE,
+          profile: { create: { displayName: input.name } },
+          roles: { create: { role: { connect: { id: assignedRole.id } } } },
+        },
+        select: publicUserSelect,
+      });
+    }
+
+    await issueAndSendOtp(user.id, user.email, input.name);
+
     return {
       user: toSafeUser(user),
+      requiresEmailVerification: true,
       requiresApproval,
       approvalStatus: requiresApproval ? "PENDING_APPROVAL" : "APPROVED",
     };
@@ -105,6 +165,86 @@ export async function registerUser(input: RegisterInput): Promise<{
     }
     throw error;
   }
+}
+
+export async function verifyEmailOtp(input: VerifyEmailOtpInput): Promise<{
+  verified: boolean;
+  requiresApproval: boolean;
+  user: SafeUser;
+  accessToken?: string;
+  tokenType?: "Bearer";
+  expiresIn?: string;
+}> {
+  const prisma = getPrisma();
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: publicUserSelect,
+  });
+  if (!user) throw new InvalidOtpError();
+
+  const record = await prisma.emailVerificationOtp.findFirst({
+    where: { userId: user.id, email: input.email, consumedAt: null },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!record || record.expiresAt <= new Date() || record.attempts >= 5) {
+    throw new InvalidOtpError();
+  }
+
+  const candidateHash = Buffer.from(hashOtp(input.email, input.otp), "hex");
+  const expectedHash = Buffer.from(record.otpHash, "hex");
+  if (candidateHash.length !== expectedHash.length || !timingSafeEqual(candidateHash, expectedHash)) {
+    await prisma.emailVerificationOtp.update({
+      where: { id: record.id },
+      data: { attempts: { increment: 1 } },
+    });
+    throw new InvalidOtpError();
+  }
+
+  const updatedUser = await prisma.$transaction(async (tx) => {
+    await tx.emailVerificationOtp.update({
+      where: { id: record.id },
+      data: { consumedAt: new Date() },
+    });
+    return tx.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        lastLoginAt: new Date(),
+      },
+      select: publicUserSelect,
+    });
+  });
+
+  if (updatedUser.status !== UserStatus.ACTIVE) {
+    return {
+      verified: true,
+      requiresApproval: true,
+      user: toSafeUser(updatedUser),
+    };
+  }
+
+  const roles = updatedUser.roles.map(({ role }) => role.code);
+  const accessToken = signAccessToken(updatedUser.id, roles);
+  return {
+    verified: true,
+    requiresApproval: false,
+    user: toSafeUser(updatedUser),
+    accessToken,
+    tokenType: "Bearer",
+    expiresIn: env.JWT_ACCESS_TOKEN_TTL,
+  };
+}
+
+export async function resendVerificationOtp(input: ResendOtpInput): Promise<void> {
+  const prisma = getPrisma();
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true, email: true, emailVerifiedAt: true, profile: { select: { displayName: true } } },
+  });
+  if (!user || user.emailVerifiedAt !== null) {
+    return;
+  }
+  await issueAndSendOtp(user.id, user.email, user.profile?.displayName ?? "User");
 }
 
 export async function loginUser(input: LoginInput): Promise<{ user: SafeUser; accessToken: string; tokenType: "Bearer"; expiresIn: string }> {
@@ -117,6 +257,9 @@ export async function loginUser(input: LoginInput): Promise<{ user: SafeUser; ac
 
   if (!user || !passwordMatches) {
     throw new InvalidCredentialsError();
+  }
+  if (user.emailVerifiedAt === null) {
+    throw new EmailNotVerifiedError();
   }
   if (user.status !== UserStatus.ACTIVE) {
     throw new AccountInactiveError();
