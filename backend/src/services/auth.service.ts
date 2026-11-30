@@ -3,7 +3,12 @@ import { getPrisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { hashPassword, signAccessToken, verifyPassword } from "../utils/auth.js";
 import type { LoginInput, RegisterInput } from "../validators/auth.validator.js";
-import { DuplicateEmailError, InvalidCredentialsError } from "./auth.errors.js";
+import {
+  AccountInactiveError,
+  DuplicateEmailError,
+  InvalidCredentialsError,
+  RoleMismatchError,
+} from "./auth.errors.js";
 
 const publicUserSelect = {
   id: true,
@@ -59,26 +64,41 @@ function toSafeUser(user: PublicUserRecord): SafeUser {
   };
 }
 
-export async function registerUser(input: RegisterInput): Promise<SafeUser> {
+export async function registerUser(input: RegisterInput): Promise<{
+  user: SafeUser;
+  requiresApproval: boolean;
+  approvalStatus: "APPROVED" | "PENDING_APPROVAL";
+}> {
   const prisma = getPrisma();
   const existingUser = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
   if (existingUser) throw new DuplicateEmailError();
 
-  const citizenRole = await prisma.role.findUnique({ where: { code: AppRoleCode.CITIZEN }, select: { id: true } });
-  if (!citizenRole) throw new Error("The default registration role is not configured.");
+  const requestedRole = input.role as AppRoleCode;
+  if (requestedRole === AppRoleCode.PLATFORM_ADMIN) {
+    throw new Error("Platform administrator accounts cannot be created via public registration.");
+  }
 
+  const assignedRole = await prisma.role.findUnique({ where: { code: requestedRole }, select: { id: true } });
+  if (!assignedRole) throw new Error("The selected registration role is not configured.");
+
+  const requiresApproval = requestedRole === AppRoleCode.GOVERNMENT_REVIEWER;
   const passwordHash = await hashPassword(input.password);
   try {
     const user = await prisma.user.create({
       data: {
         email: input.email,
         passwordHash,
+        status: requiresApproval ? UserStatus.SUSPENDED : UserStatus.ACTIVE,
         profile: { create: { displayName: input.name } },
-        roles: { create: { role: { connect: { id: citizenRole.id } } } },
+        roles: { create: { role: { connect: { id: assignedRole.id } } } },
       },
       select: publicUserSelect,
     });
-    return toSafeUser(user);
+    return {
+      user: toSafeUser(user),
+      requiresApproval,
+      approvalStatus: requiresApproval ? "PENDING_APPROVAL" : "APPROVED",
+    };
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
       throw new DuplicateEmailError();
@@ -95,11 +115,18 @@ export async function loginUser(input: LoginInput): Promise<{ user: SafeUser; ac
   });
   const passwordMatches = await verifyPassword(input.password, user?.passwordHash);
 
-  if (!user || !passwordMatches || user.status !== UserStatus.ACTIVE) {
+  if (!user || !passwordMatches) {
     throw new InvalidCredentialsError();
+  }
+  if (user.status !== UserStatus.ACTIVE) {
+    throw new AccountInactiveError();
   }
 
   const roles = user.roles.map(({ role }) => role.code);
+  if (!roles.includes(input.role as AppRoleCode)) {
+    throw new RoleMismatchError();
+  }
+
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() }, select: { id: true } });
   const accessToken = signAccessToken(user.id, roles);
   return { user: toSafeUser(user), accessToken, tokenType: "Bearer", expiresIn: env.JWT_ACCESS_TOKEN_TTL };

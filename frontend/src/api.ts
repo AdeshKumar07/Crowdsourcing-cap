@@ -670,3 +670,39 @@ export function fetchMonitoringOverview(token: string) {
   return api<{ data: MonitoringOverview }>('/api/monitoring/overview', token)
 }
 
+export interface AdminUserItem {
+  id: string
+  name: string | null
+  email: string
+  status: string
+  emailVerifiedAt: string | null
+  lastLoginAt: string | null
+  createdAt: string
+  roles: import('./types').AppRoleCode[]
+}
+
+export interface AdminUsersResponse {
+  users: AdminUserItem[]
+  total: number
+  pendingApprovals: number
+  byRole: { role: string; count: number }[]
+}
+
+export function fetchAdminUsers(token: string) {
+  return api<{ data: AdminUsersResponse }>('/api/admin/users', token)
+}
+
+export function updateAdminUserStatus(token: string, userId: string, status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED') {
+  return api<{ data: AdminUserItem }>(`/api/admin/users/${userId}/status`, token, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+export function updateAdminUserRoles(token: string, userId: string, roles: import('./types').AppRoleCode[]) {
+  return api<{ data: AdminUserItem }>(`/api/admin/users/${userId}/roles`, token, {
+    method: 'PATCH',
+    body: JSON.stringify({ roles }),
+  })
+}
+

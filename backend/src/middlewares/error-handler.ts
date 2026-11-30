@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { recordErrorEvent } from "../services/monitoring.service.js";
 import { logEvent } from "../utils/logger.js";
 import type { RequestWithId } from "./request-logger.js";
+import { AdminBadRequestError, AdminNotFoundError } from "../services/admin.service.js";
 import { AiForbiddenError, AiNotFoundError, AiServiceUnavailableError } from "../services/ai.service.js";
 import { AnalyticsForbiddenError } from "../services/analytics.service.js";
 import { DuplicateEmailError } from "../services/auth.errors.js";
@@ -66,7 +67,8 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     error instanceof TalentNotFoundError ||
     error instanceof IndustryNotFoundError ||
     error instanceof ProjectNotFoundError ||
-    error instanceof NotificationNotFoundError
+    error instanceof NotificationNotFoundError ||
+    error instanceof AdminNotFoundError
   ) {
     response.status(404).json({ error: { message: error.message } });
     return;
@@ -97,7 +99,8 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     error instanceof UniversityBadRequestError ||
     error instanceof TalentBadRequestError ||
     error instanceof IndustryBadRequestError ||
-    error instanceof ProjectBadRequestError
+    error instanceof ProjectBadRequestError ||
+    error instanceof AdminBadRequestError
   ) {
     response.status(400).json({ error: { message: error.message } });
     return;

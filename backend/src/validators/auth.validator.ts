@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const PUBLIC_REGISTER_ROLES = [
+  "CITIZEN",
+  "STUDENT",
+  "FACULTY_MENTOR",
+  "UNIVERSITY_ADMIN",
+  "GOVERNMENT_REVIEWER",
+  "INDUSTRY_PARTNER",
+] as const;
+
+export const LOGIN_ROLES = [
+  ...PUBLIC_REGISTER_ROLES,
+  "PLATFORM_ADMIN",
+] as const;
+
 const emailSchema = z.string().trim().toLowerCase().email().max(320);
 const bcryptPasswordSchema = z.string().refine(
   (password) => Buffer.byteLength(password, "utf8") <= 72,
@@ -11,6 +25,7 @@ export const registerSchema = z
     name: z.string().trim().min(1).max(160),
     email: emailSchema,
     password: bcryptPasswordSchema.min(12),
+    role: z.enum(PUBLIC_REGISTER_ROLES),
   })
   .strict();
 
@@ -18,8 +33,11 @@ export const loginSchema = z
   .object({
     email: emailSchema,
     password: bcryptPasswordSchema.min(1),
+    role: z.enum(LOGIN_ROLES),
   })
   .strict();
 
+export type PublicRegisterRole = (typeof PUBLIC_REGISTER_ROLES)[number];
+export type LoginRole = (typeof LOGIN_ROLES)[number];
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

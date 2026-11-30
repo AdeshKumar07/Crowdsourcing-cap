@@ -30,14 +30,17 @@ test.describe('SIH26043 Public Landing, Auth Routing & Dashboard E2E', () => {
     await page.goto('/dashboard')
     await expect(page.locator('.auth-card h1')).toBeVisible()
 
-    // 3. /register shows registration form
+    // 3. /register shows registration form and role selector (without PLATFORM_ADMIN)
     await page.goto('/register')
     await expect(page.getByLabel('Your name')).toBeVisible()
+    await expect(page.getByLabel('Select your role')).toBeVisible()
+    await expect(page.locator('select option[value="PLATFORM_ADMIN"]')).toHaveCount(0)
 
-    // 4. /login signs in QA citizen account and enters dashboard
+    // 4. /login signs in QA citizen account with Citizen role and enters dashboard
     await page.goto('/login')
     await expect(page.locator('.auth-card h1')).toBeVisible()
     await page.fill('input[type="email"]', 'qa-auth-20261130@example.test')
+    await page.selectOption('select', 'CITIZEN')
     await page.fill('input[type="password"]', 'QaAuthTest!20261130')
     await page.click('button[type="submit"]')
 

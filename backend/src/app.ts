@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { allowedOrigins, env } from "./config/env.js";
 import { errorHandler, notFound } from "./middlewares/error-handler.js";
 import { requestLogger } from "./middlewares/request-logger.js";
+import { adminRouter } from "./routes/admin.routes.js";
 import { aiRouter } from "./routes/ai.routes.js";
 import { analyticsRouter } from "./routes/analytics.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
@@ -32,6 +33,7 @@ app.use(
   rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: "draft-8", legacyHeaders: false }),
 );
 app.use("/api", healthRouter);
+app.use("/api/admin", adminRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/challenges", challengeRouter);
 app.use("/api/government", governmentReviewRouter);

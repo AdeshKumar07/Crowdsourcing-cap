@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { hashPassword, signAccessToken } from "../src/utils/auth.js";
+import { registerSchema } from "../src/validators/auth.validator.js";
 
 const prisma = vi.hoisted(() => ({
   user: {
@@ -43,22 +44,61 @@ describe("authentication and authorization", () => {
       name: "Example Person",
       email: "  PERSON@EXAMPLE.COM ",
       password: "Long secure password 123!",
+      role: "CITIZEN",
     });
 
     expect(response.status).toBe(201);
     expect(response.body.user).toMatchObject({ id: userId, email: "person@example.com", roles: ["CITIZEN"] });
+    expect(response.body.requiresApproval).toBe(false);
     expect(JSON.stringify(response.body)).not.toContain("passwordHash");
   });
 
-  it("rejects role assignment in registration input", async () => {
-    const response = await request(app).post("/api/auth/register").send({
+  it("rejects missing, invalid, or PLATFORM_ADMIN role assignment in registration input", async () => {
+    expect(
+      registerSchema.safeParse({
+        name: "Example Person",
+        email: "person@example.com",
+        password: "Long secure password 123!",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      registerSchema.safeParse({
+        name: "Example Person",
+        email: "person@example.com",
+        password: "Long secure password 123!",
+        role: "CITIZEN",
+        roles: ["PLATFORM_ADMIN"],
+      }).success,
+    ).toBe(false);
+
+    const adminRole = await request(app).post("/api/auth/register").send({
       name: "Example Person",
       email: "person@example.com",
       password: "Long secure password 123!",
-      roles: ["PLATFORM_ADMIN"],
+      role: "PLATFORM_ADMIN",
     });
-    expect(response.status).toBe(400);
+    expect(adminRole.status).toBe(400);
     expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it("creates GOVERNMENT_REVIEWER as pending approval without immediate active login", async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.role.findUnique.mockResolvedValue({ id: "gov-role-id" });
+    prisma.user.create.mockImplementation(async ({ data }: { data: Record<string, any> }) => {
+      expect(data.status).toBe("SUSPENDED");
+      return { ...safeUser, status: "SUSPENDED", roles: [{ role: { code: "GOVERNMENT_REVIEWER" } }] };
+    });
+
+    const reg = await request(app).post("/api/auth/register").send({
+      name: "Gov Reviewer",
+      email: "gov@example.com",
+      password: "Long secure password 123!",
+      role: "GOVERNMENT_REVIEWER",
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.requiresApproval).toBe(true);
+    expect(reg.body.approvalStatus).toBe("PENDING_APPROVAL");
   });
 
   it("returns a conflict for an already-registered normalized email", async () => {
@@ -67,6 +107,7 @@ describe("authentication and authorization", () => {
       name: "Example Person",
       email: "PERSON@EXAMPLE.COM",
       password: "Long secure password 123!",
+      role: "CITIZEN",
     });
     expect(response.status).toBe(409);
     expect(prisma.user.create).not.toHaveBeenCalled();
@@ -80,6 +121,7 @@ describe("authentication and authorization", () => {
     const login = await request(app).post("/api/auth/login").send({
       email: "PERSON@EXAMPLE.COM",
       password: "Long secure password 123!",
+      role: "CITIZEN",
     });
     expect(login.status).toBe(200);
     expect(login.body.accessToken).toEqual(expect.any(String));
@@ -105,9 +147,51 @@ describe("authentication and authorization", () => {
 
   it("uses a generic response for invalid credentials", async () => {
     prisma.user.findUnique.mockResolvedValue(null);
-    const response = await request(app).post("/api/auth/login").send({ email: "missing@example.com", password: "Some password" });
+    const response = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "missing@example.com", password: "Some password", role: "CITIZEN" });
     expect(response.status).toBe(401);
     expect(response.body.error.message).toBe("Invalid email or password.");
+  });
+
+  it("rejects missing role, role mismatch, and unapproved/inactive accounts, and supports PLATFORM_ADMIN login", async () => {
+    const missingRole = await request(app).post("/api/auth/login").send({
+      email: "person@example.com",
+      password: "Long secure password 123!",
+    });
+    expect(missingRole.status).toBe(400);
+
+    const passwordHash = await hashPassword("Long secure password 123!");
+    prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, passwordHash });
+    const mismatch = await request(app).post("/api/auth/login").send({
+      email: "person@example.com",
+      password: "Long secure password 123!",
+      role: "GOVERNMENT_REVIEWER",
+    });
+    expect(mismatch.status).toBe(403);
+    expect(mismatch.body.error.message).toContain("not registered with the selected role");
+
+    prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, status: "SUSPENDED", passwordHash });
+    const inactive = await request(app).post("/api/auth/login").send({
+      email: "person@example.com",
+      password: "Long secure password 123!",
+      role: "CITIZEN",
+    });
+    expect(inactive.status).toBe(403);
+
+    prisma.user.findUnique.mockResolvedValueOnce({
+      ...safeUser,
+      roles: [{ role: { code: "PLATFORM_ADMIN" } }],
+      passwordHash,
+    });
+    prisma.user.update.mockResolvedValue({ id: userId });
+    const adminLogin = await request(app).post("/api/auth/login").send({
+      email: "person@example.com",
+      password: "Long secure password 123!",
+      role: "PLATFORM_ADMIN",
+    });
+    expect(adminLogin.status).toBe(200);
+    expect(adminLogin.body.user.roles).toEqual(["PLATFORM_ADMIN"]);
   });
 
   it("requires authentication for profile access and returns a safe profile", async () => {

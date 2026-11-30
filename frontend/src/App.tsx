@@ -17,7 +17,31 @@ import { SubmitChallenge } from './components/SubmitChallenge'
 import { TeamsHub } from './components/TeamsHub'
 import { UniversityDirectory } from './components/UniversityDirectory'
 import { SystemMonitoringDashboard } from './components/admin/SystemMonitoringDashboard'
-import type { Category, Challenge, SafeUser, StorageStatus } from './types'
+import type { Category, Challenge, AppRoleCode, SafeUser, StorageStatus } from './types'
+
+type DashboardView =
+  | 'community'
+  | 'government'
+  | 'universities'
+  | 'students'
+  | 'mentors'
+  | 'teams'
+  | 'industry'
+  | 'projects'
+  | 'notifications'
+  | 'analytics'
+  | 'monitoring'
+
+function defaultViewForRoles(roles?: AppRoleCode[]): DashboardView {
+  if (!roles?.length) return 'community'
+  if (roles.includes('PLATFORM_ADMIN')) return 'monitoring'
+  if (roles.includes('GOVERNMENT_REVIEWER')) return 'government'
+  if (roles.includes('UNIVERSITY_ADMIN')) return 'universities'
+  if (roles.includes('FACULTY_MENTOR')) return 'mentors'
+  if (roles.includes('STUDENT')) return 'students'
+  if (roles.includes('INDUSTRY_PARTNER')) return 'industry'
+  return 'community'
+}
 
 const initialToken = localStorage.getItem('sih_access_token') ?? ''
 
@@ -37,7 +61,7 @@ export function App() {
   const [filterLocation, setFilterLocation] = useState('')
   const [mine, setMine] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
-  const [view, setView] = useState<'community' | 'government' | 'universities' | 'students' | 'mentors' | 'teams' | 'industry' | 'projects' | 'notifications' | 'analytics' | 'monitoring'>('community')
+  const [view, setView] = useState<DashboardView>('community')
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(1)
   const [busy, setBusy] = useState(false)
@@ -158,8 +182,9 @@ export function App() {
     return (
       <AuthScreen
         initialMode={pathname === '/register' ? 'register' : 'login'}
-        onAuthenticated={(nextToken) => {
+        onAuthenticated={(nextToken, roles) => {
           setToken(nextToken)
+          setView(defaultViewForRoles(roles))
           navigate('/dashboard')
         }}
         onNavigate={navigate}

@@ -11,3 +11,17 @@ export class InvalidCredentialsError extends Error {
     this.name = "InvalidCredentialsError";
   }
 }
+
+export class RoleMismatchError extends Error {
+  constructor() {
+    super("This account is not registered with the selected role. Please select the correct role or contact support.");
+    this.name = "RoleMismatchError";
+  }
+}
+
+export class AccountInactiveError extends Error {
+  constructor() {
+    super("This account is pending administrator approval or is inactive.");
+    this.name = "AccountInactiveError";
+  }
+}
