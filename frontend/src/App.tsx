@@ -8,6 +8,7 @@ import { EditChallengeModal } from './components/EditChallengeModal'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { GovernmentDashboard } from './components/GovernmentDashboard'
 import { IndustryPortal } from './components/IndustryPortal'
+import { LandingPage } from './components/LandingPage'
 import { MentorPortal } from './components/MentorPortal'
 import { NotificationCenter } from './components/NotificationCenter'
 import { ProjectsPortal } from './components/ProjectsPortal'
@@ -21,6 +22,7 @@ import type { Category, Challenge, SafeUser, StorageStatus } from './types'
 const initialToken = localStorage.getItem('sih_access_token') ?? ''
 
 export function App() {
+  const [pathname, setPathname] = useState(() => window.location.pathname || '/')
   const [token, setToken] = useState(initialToken)
   const [currentUser, setCurrentUser] = useState<SafeUser | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
@@ -112,6 +114,21 @@ export function App() {
     }
   }
 
+  const navigate = useCallback((to: string) => {
+    const next = to.startsWith('/') ? to : `/${to}`
+    if (window.location.pathname !== next) {
+      window.history.pushState({}, '', next)
+    }
+    setPathname(next)
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname || '/')
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
   function signOut() {
     localStorage.removeItem('sih_access_token')
     setToken('')
@@ -119,6 +136,7 @@ export function App() {
     setSelected(null)
     setEditing(null)
     setChallenges([])
+    navigate('/')
   }
 
   useEffect(() => {
@@ -126,13 +144,27 @@ export function App() {
       localStorage.removeItem('sih_access_token')
       setToken('')
       setCurrentUser(null)
+      navigate('/login')
     }
     window.addEventListener('sih:auth-expired', onExpired)
     return () => window.removeEventListener('sih:auth-expired', onExpired)
-  }, [])
+  }, [navigate])
+
+  if (pathname === '/') {
+    return <LandingPage isAuthenticated={Boolean(token)} onNavigate={navigate} onSignOut={signOut} />
+  }
 
   if (!token) {
-    return <AuthScreen onAuthenticated={setToken} />
+    return (
+      <AuthScreen
+        initialMode={pathname === '/register' ? 'register' : 'login'}
+        onAuthenticated={(nextToken) => {
+          setToken(nextToken)
+          navigate('/dashboard')
+        }}
+        onNavigate={navigate}
+      />
+    )
   }
 
   const canCreate = Boolean(!currentUser || currentUser.roles.includes('CITIZEN'))

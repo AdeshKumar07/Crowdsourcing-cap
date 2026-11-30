@@ -1,12 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 
 type Props = {
   onAuthenticated: (token: string) => void
+  initialMode?: 'login' | 'register'
+  onNavigate?: (path: string) => void
 }
 
-export function AuthScreen({ onAuthenticated }: Props) {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate }: Props) {
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialMode)
+
+  useEffect(() => {
+    setAuthMode(initialMode)
+  }, [initialMode])
   const [authError, setAuthError] = useState('')
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
@@ -40,15 +46,34 @@ export function AuthScreen({ onAuthenticated }: Props) {
   return (
     <main className="auth-screen">
       <section className="auth-card">
+        {onNavigate && (
+          <button type="button" className="text-toggle auth-back-link" onClick={() => onNavigate('/')}>
+            ← Back to Home
+          </button>
+        )}
         <div className="brand-mark">SC</div>
         <p className="eyebrow">COMMUNITY INNOVATION</p>
         <h1>Make local problems impossible to ignore.</h1>
         <p className="muted">Share a challenge. Help your community find the people who can solve it.</p>
         <div className="auth-tabs">
-          <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={() => setAuthMode('login')}>
+          <button
+            type="button"
+            className={authMode === 'login' ? 'active' : ''}
+            onClick={() => {
+              setAuthMode('login')
+              onNavigate?.('/login')
+            }}
+          >
             Sign in
           </button>
-          <button type="button" className={authMode === 'register' ? 'active' : ''} onClick={() => setAuthMode('register')}>
+          <button
+            type="button"
+            className={authMode === 'register' ? 'active' : ''}
+            onClick={() => {
+              setAuthMode('register')
+              onNavigate?.('/register')
+            }}
+          >
             Create account
           </button>
         </div>

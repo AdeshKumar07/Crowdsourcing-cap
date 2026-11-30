@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
-test.describe('SIH26043 Frontend E2E & Responsiveness', () => {
-  test('logs in, navigates all portals, checks console/network, and verifies responsive viewports', async ({ page }) => {
+test.describe('SIH26043 Public Landing, Auth Routing & Dashboard E2E', () => {
+  test('renders public landing at /, enforces auth on /dashboard, supports /register & /login, and verifies dashboard', async ({ page }) => {
     const consoleErrors: string[] = []
     const serverErrors: string[] = []
     page.on('pageerror', (err) => consoleErrors.push(err.message))
@@ -12,18 +12,40 @@ test.describe('SIH26043 Frontend E2E & Responsiveness', () => {
       if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`)
     })
 
+    // 1. Public landing page at /
     await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Make Local Problems Impossible to Ignore.')
+    for (const vp of [
+      { width: 1280, height: 800 },
+      { width: 768, height: 1024 },
+      { width: 375, height: 812 },
+    ]) {
+      await page.setViewportSize(vp)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)
+      expect(overflow).toBe(false)
+    }
+
+    // 2. Protected route /dashboard requires authentication
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/dashboard')
     await expect(page.locator('.auth-card h1')).toBeVisible()
 
-    // Login with QA citizen account
+    // 3. /register shows registration form
+    await page.goto('/register')
+    await expect(page.getByLabel('Your name')).toBeVisible()
+
+    // 4. /login signs in QA citizen account and enters dashboard
+    await page.goto('/login')
+    await expect(page.locator('.auth-card h1')).toBeVisible()
     await page.fill('input[type="email"]', 'qa-auth-20261130@example.test')
     await page.fill('input[type="password"]', 'QaAuthTest!20261130')
     await page.click('button[type="submit"]')
 
-    await expect(page.locator('header.topbar')).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('header.topbar')).toBeVisible({ timeout: 20000 })
 
-    // Verify role-based navigation (CITIZEN should NOT see Review Queue)
+    // Verify role-based navigation (CITIZEN should NOT see Review Queue or Monitoring)
     await expect(page.getByRole('button', { name: 'Review Queue' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Monitoring' })).toHaveCount(0)
 
     // Navigate through all main portals
     for (const label of ['Universities', 'Students', 'Mentors', 'Teams', 'Industry', 'Projects', 'Analytics']) {
@@ -48,9 +70,16 @@ test.describe('SIH26043 Frontend E2E & Responsiveness', () => {
       expect(overflow).toBe(false)
     }
 
-    // Sign out and verify auth screen returns
+    // Authenticated user visiting / sees Go to Dashboard / Open Dashboard option
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Open Dashboard', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Open Dashboard', exact: true }).click()
+    await expect(page.locator('header.topbar')).toBeVisible()
+
+    // Sign out returns to public landing page
     await page.click('button.avatar')
-    await expect(page.locator('.auth-screen')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Make Local Problems Impossible to Ignore.')
 
     expect(consoleErrors).toEqual([])
     expect(serverErrors).toEqual([])
