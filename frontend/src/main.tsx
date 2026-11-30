@@ -1,14 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-
-function App() {
-  return (
-    <main>
-      <h1>Societal Challenge Platform</h1>
-      <p>Development foundation is running.</p>
-    </main>
-  )
-}
+import { App } from './App'
+import './style.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 node_modules/
+backend/src/generated/prisma/
 dist/
 target/
 __pycache__/

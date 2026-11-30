@@ -1,0 +1,38 @@
+# Reference host-level Nginx HTTPS reverse proxy for VPS deployments (Let's Encrypt / Certbot).
+# Replace <YOUR_DOMAIN> with the approved production domain before enabling.
+# If TLS is terminated by a managed platform (Railway, Render, Fly.io, Cloudflare, AWS ALB),
+# keep TLS termination at the edge and let the frontend container listen on HTTP port 80.
+
+server {
+    listen 80;
+    server_name <YOUR_DOMAIN>;
+    server_tokens off;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name <YOUR_DOMAIN>;
+    server_tokens off;
+    client_max_body_size 2m;
+
+    ssl_certificate /etc/letsencrypt/live/<YOUR_DOMAIN>/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/<YOUR_DOMAIN>/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
