@@ -1,6 +1,13 @@
-# Societal Challenge Platform
+# ChallengeCommons — Societal Challenge Platform (SIH26043)
 
-Foundation for a platform connecting citizens, public authorities, universities, students, faculty, and industry partners to collaborate on societal challenges.
+Digital platform connecting citizens, public authorities, universities, students, faculty, industry partners, and platform administrators to crowdsource, evaluate, and collaboratively solve societal challenges.
+
+## Key Capabilities
+
+- **Public Landing & Auth Flow**: Public homepage (`/`), role-aware registration (`/register`) and login (`/login`), and protected role-specific dashboards (`/dashboard/*`) across all 7 RBAC roles.
+- **Email OTP Verification**: New accounts receive a 6-digit email OTP (`OTP_EXPIRY_MINUTES=10`) via SMTP and must verify via `POST /api/auth/verify-email-otp` (with `POST /api/auth/resend-verification-otp`) before signing in.
+- **Platform Assistant Chatbot**: Floating AI assistant widget visible on every page (`/`, `/login`, `/register`, `/dashboard/*`) backed by `POST /api/ai/chat` (FastAPI + Gemini with graceful fallback).
+- **End-to-End Challenge Lifecycle**: Challenge intake, government review & prioritization, university/team matching, project execution, impact/funding tracking, and `PLATFORM_ADMIN` system monitoring.
 
 ## Architecture
 
@@ -40,7 +47,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 The configured Supabase Shared Session Pooler uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`. Prisma constructs a PostgreSQL URL from those values and requires `sslmode=require`. Keep `.env` private; it is ignored by Git. `.env.example` contains placeholders only.
 
-`JWT_SECRET` is needed when token signing is used and must be a random value of at least 32 characters. `ALLOWED_ORIGINS` is a comma-separated list of browser origins. `AI_SERVICE_TOKEN` and the Supabase Storage variables are reserved for service integrations.
+`JWT_SECRET` is needed when token signing is used and must be a random value of at least 32 characters. `ALLOWED_ORIGINS` is a comma-separated list of browser origins. `AI_SERVICE_TOKEN` and `GEMINI_API_KEY` power the FastAPI AI capabilities and chatbot, and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, and `OTP_EXPIRY_MINUTES` enable registration email OTP verification. Note that Docker Compose `.env` values containing spaces or `<...>` (such as `EMAIL_FROM`) should be wrapped in a single pair of quotes, e.g. `EMAIL_FROM="ChallengeCommons <you@example.com>"`.
 
 ## Run locally
 
@@ -77,10 +84,17 @@ Challenge endpoints, access rules, category setup, and Storage status are docume
 
 From the repository root:
 
+### 1. Validate & Start All Services (`frontend`, `backend`, `ai-service`)
+
 ```powershell
+# Optional: validate resolved compose configuration
 docker compose --env-file .env -f infra/docker-compose.yml config
-docker compose --env-file .env -f infra/docker-compose.yml up --build
+
+# Build images and start all services in the background (detached)
+docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 ```
+
+*(Omit `-d` if you want to keep logs attached to the current terminal.)*
 
 Compose runs the frontend, backend, and AI service on a private bridge network. Supabase PostgreSQL remains external. The Vite development server proxies `/api` to the backend. Frontend and backend host ports bind to localhost; the AI service is internal-only.
 
@@ -92,10 +106,40 @@ Compose runs the frontend, backend, and AI service on a private bridge network. 
 | Backend database health | http://localhost:8081/api/health/database |
 | AI service | Internal Compose DNS at `http://ai-service:8000/health` |
 
-Stop the stack with:
+### 2. Inspect Status & Logs
 
 ```powershell
+# Check container health and ports
+docker compose --env-file .env -f infra/docker-compose.yml ps
+
+# Follow live logs across all services (or append: backend / frontend / ai-service)
+docker compose --env-file .env -f infra/docker-compose.yml logs -f
+```
+
+### 3. Stop / Restart / Remove Containers
+
+```powershell
+# Stop running containers without removing them (fast restart later with `start`)
+docker compose --env-file .env -f infra/docker-compose.yml stop
+
+# Start previously stopped containers without rebuilding
+docker compose --env-file .env -f infra/docker-compose.yml start
+
+# Stop and remove containers + bridge network (recommended full shutdown)
 docker compose --env-file .env -f infra/docker-compose.yml down
+
+# Stop, remove containers/network, AND delete locally built Docker images
+docker compose --env-file .env -f infra/docker-compose.yml down --rmi local
+```
+
+### 4. Production Docker Stack (`infra/docker-compose.prod.yml`)
+
+```powershell
+# Build and start production Nginx + backend + AI service on port 80
+docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --build
+
+# Stop and remove production stack
+docker compose --env-file .env -f infra/docker-compose.prod.yml down
 ```
 
 ## Run the AI service directly

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchCategories, fetchChallenge, fetchChallenges, fetchMe, fetchStorageStatus, fetchUnreadNotificationCount } from './api'
+import { AnalyticsDashboard } from './components/AnalyticsDashboard'
 import { AuthScreen } from './components/AuthScreen'
 import { ChallengeDetailModal } from './components/ChallengeDetailModal'
 import { ChallengeList } from './components/ChallengeList'
@@ -26,6 +27,7 @@ import {
 import {
   ROLE_META,
   dashboardPathForRole,
+  isSuperAdminUser,
   primaryRoleForUser,
   roleFromDashboardPath,
   type DashboardSectionId,
@@ -37,6 +39,7 @@ import { GovernmentOverview } from './components/dashboards/GovernmentOverview'
 import { IndustryOverview } from './components/dashboards/IndustryOverview'
 import { MentorOverview } from './components/dashboards/MentorOverview'
 import { StudentOverview } from './components/dashboards/StudentOverview'
+import { SuperAdminDashboard } from './components/dashboards/SuperAdminDashboard'
 import { UniversityOverview } from './components/dashboards/UniversityOverview'
 import type { Category, Challenge, SafeUser, StorageStatus } from './types'
 
@@ -127,8 +130,13 @@ export function App() {
 
   useEffect(() => {
     if (!token || !currentUser) return
-    if (pathname === '/dashboard' || pathname === '/login' || pathname === '/register') {
-      const target = dashboardPathForRole(primaryRoleForUser(currentUser.roles))
+    if (
+      pathname === '/dashboard' ||
+      pathname === '/login' ||
+      pathname === '/register' ||
+      (isSuperAdminUser(currentUser) && pathname === '/dashboard/admin')
+    ) {
+      const target = dashboardPathForRole(primaryRoleForUser(currentUser.roles), currentUser.email)
       navigate(target)
     }
   }, [token, currentUser, pathname, navigate])
@@ -246,7 +254,15 @@ export function App() {
       case 'INDUSTRY_PARTNER':
         return <IndustryOverview token={token} onNavigateSection={handleSelectSection} />
       case 'PLATFORM_ADMIN':
-        return <AdminOverview token={token} onNavigateSection={handleSelectSection} />
+        return currentUser && isSuperAdminUser(currentUser) ? (
+          <SuperAdminDashboard
+            token={token}
+            currentUser={currentUser}
+            onNavigateSection={handleSelectSection}
+          />
+        ) : (
+          <AdminOverview token={token} onNavigateSection={handleSelectSection} />
+        )
       case 'CITIZEN':
       default:
         return (
@@ -371,7 +387,7 @@ export function App() {
       case 'milestones':
         return <ProjectsPortal token={token} currentUser={currentUser} />
       case 'analytics':
-        return <GovernmentDashboard token={token} categories={categories} />
+        return <AnalyticsDashboard token={token} currentUser={currentUser} />
       case 'admin-users':
         return (
           <RoleGuard
@@ -449,7 +465,7 @@ export function App() {
     <>
       <DashboardLayout
         user={currentUser}
-        roleLabel={effectiveMeta.label}
+        roleLabel={isSuperAdminUser(currentUser) ? 'Super Admin' : effectiveMeta.label}
         navItems={roleMeta.nav}
         activeSection={section}
         unreadCount={unreadCount}

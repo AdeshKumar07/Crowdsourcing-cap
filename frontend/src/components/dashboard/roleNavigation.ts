@@ -123,15 +123,30 @@ export const ROLE_META: Record<
     title: 'Platform Admin Workspace',
     subtitle: 'Govern users, roles, institutional verification, analytics, and system health.',
     nav: [
-      { id: 'overview', label: 'Overview' },
-      { id: 'admin-users', label: 'User & Role Management' },
+      { id: 'overview', label: 'Command Center' },
+      { id: 'admin-users', label: 'Users & Roles' },
+      { id: 'explore', label: 'All Challenges' },
       { id: 'review-queue', label: 'Challenge Governance' },
       { id: 'university-profile', label: 'Institutions' },
-      { id: 'analytics', label: 'Analytics' },
+      { id: 'teams', label: 'Teams & Proposals' },
+      { id: 'projects', label: 'Projects & Milestones' },
+      { id: 'industry', label: 'Industry Partners' },
+      { id: 'analytics', label: 'Platform Analytics' },
       { id: 'monitoring', label: 'System Monitoring' },
       { id: 'notifications', label: 'Notifications' },
+      { id: 'profile', label: 'Admin Profile' },
     ],
   },
+}
+
+export const SUPER_ADMIN_EMAIL = 'adeshkumarchaudhary52@gmail.com'
+
+export function isSuperAdminUser(user?: { email?: string | null; roles?: AppRoleCode[] } | null): boolean {
+  return Boolean(
+    user?.email &&
+      user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL &&
+      user.roles?.includes('PLATFORM_ADMIN'),
+  )
 }
 
 export function primaryRoleForUser(roles?: AppRoleCode[]): AppRoleCode {
@@ -145,7 +160,10 @@ export function primaryRoleForUser(roles?: AppRoleCode[]): AppRoleCode {
   return 'CITIZEN'
 }
 
-export function dashboardPathForRole(role: AppRoleCode): string {
+export function dashboardPathForRole(role: AppRoleCode, email?: string | null): string {
+  if (role === 'PLATFORM_ADMIN' && email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
+    return '/dashboard/super-admin'
+  }
   return `/dashboard/${ROLE_META[role].slug}`
 }
 
@@ -154,6 +172,7 @@ export function roleFromDashboardPath(pathname: string): AppRoleCode | null {
   const prefix = '/dashboard/'
   if (!clean.startsWith(prefix)) return null
   const slug = clean.slice(prefix.length).split('/')[0]
+  if (slug === 'super-admin') return 'PLATFORM_ADMIN'
   const entry = (Object.entries(ROLE_META) as [AppRoleCode, (typeof ROLE_META)[AppRoleCode]][]).find(
     ([, meta]) => meta.slug === slug,
   )
