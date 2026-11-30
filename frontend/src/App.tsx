@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchCategories, fetchChallenge, fetchChallenges, fetchMe, fetchStorageStatus, fetchUnreadNotificationCount } from './api'
-import { AnalyticsDashboard } from './components/AnalyticsDashboard'
 import { AuthScreen } from './components/AuthScreen'
 import { ChallengeDetailModal } from './components/ChallengeDetailModal'
 import { ChallengeList } from './components/ChallengeList'
@@ -17,31 +16,28 @@ import { SubmitChallenge } from './components/SubmitChallenge'
 import { TeamsHub } from './components/TeamsHub'
 import { UniversityDirectory } from './components/UniversityDirectory'
 import { SystemMonitoringDashboard } from './components/admin/SystemMonitoringDashboard'
-import type { Category, Challenge, AppRoleCode, SafeUser, StorageStatus } from './types'
-
-type DashboardView =
-  | 'community'
-  | 'government'
-  | 'universities'
-  | 'students'
-  | 'mentors'
-  | 'teams'
-  | 'industry'
-  | 'projects'
-  | 'notifications'
-  | 'analytics'
-  | 'monitoring'
-
-function defaultViewForRoles(roles?: AppRoleCode[]): DashboardView {
-  if (!roles?.length) return 'community'
-  if (roles.includes('PLATFORM_ADMIN')) return 'monitoring'
-  if (roles.includes('GOVERNMENT_REVIEWER')) return 'government'
-  if (roles.includes('UNIVERSITY_ADMIN')) return 'universities'
-  if (roles.includes('FACULTY_MENTOR')) return 'mentors'
-  if (roles.includes('STUDENT')) return 'students'
-  if (roles.includes('INDUSTRY_PARTNER')) return 'industry'
-  return 'community'
-}
+import { DashboardLayout } from './components/dashboard/DashboardLayout'
+import {
+  DashboardPageHeader,
+  LoadingState,
+  RoleGuard,
+} from './components/dashboard/DashboardWidgets'
+import {
+  ROLE_META,
+  dashboardPathForRole,
+  primaryRoleForUser,
+  roleFromDashboardPath,
+  type DashboardSectionId,
+} from './components/dashboard/roleNavigation'
+import { AdminOverview } from './components/dashboards/AdminOverview'
+import { AdminUsersPanel } from './components/dashboards/AdminUsersPanel'
+import { CitizenOverview } from './components/dashboards/CitizenOverview'
+import { GovernmentOverview } from './components/dashboards/GovernmentOverview'
+import { IndustryOverview } from './components/dashboards/IndustryOverview'
+import { MentorOverview } from './components/dashboards/MentorOverview'
+import { StudentOverview } from './components/dashboards/StudentOverview'
+import { UniversityOverview } from './components/dashboards/UniversityOverview'
+import type { Category, Challenge, SafeUser, StorageStatus } from './types'
 
 const initialToken = localStorage.getItem('sih_access_token') ?? ''
 
@@ -61,12 +57,27 @@ export function App() {
   const [filterLocation, setFilterLocation] = useState('')
   const [mine, setMine] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
-  const [view, setView] = useState<DashboardView>('community')
+  const [section, setSection] = useState<DashboardSectionId>('overview')
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const navigate = useCallback((to: string) => {
+    const next = to.startsWith('/') ? to : `/${to}`
+    if (window.location.pathname !== next) {
+      window.history.pushState({}, '', next)
+    }
+    setPathname(next)
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname || '/')
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   const loadMetadata = useCallback(async () => {
     if (!token) return
@@ -80,7 +91,7 @@ export function App() {
       setCategories(catRes.data)
       setStorageStatus(storageRes.data)
     } catch {
-      // Errors on list load will surface in the UI
+      // Auth expiration is handled globally via sih:auth-expired
     }
   }, [token])
 
@@ -114,9 +125,17 @@ export function App() {
   }, [loadMetadata])
 
   useEffect(() => {
+    if (!token || !currentUser) return
+    if (pathname === '/dashboard' || pathname === '/login' || pathname === '/register') {
+      const target = dashboardPathForRole(primaryRoleForUser(currentUser.roles))
+      navigate(target)
+    }
+  }, [token, currentUser, pathname, navigate])
+
+  useEffect(() => {
     if (!token) return
     const poll = () => {
-      void fetchUnreadNotificationCount(token)
+      fetchUnreadNotificationCount(token)
         .then((res) => setUnreadCount(res.data.unreadCount))
         .catch(() => undefined)
     }
@@ -138,21 +157,6 @@ export function App() {
     }
   }
 
-  const navigate = useCallback((to: string) => {
-    const next = to.startsWith('/') ? to : `/${to}`
-    if (window.location.pathname !== next) {
-      window.history.pushState({}, '', next)
-    }
-    setPathname(next)
-    window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [])
-
-  useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname || '/')
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-
   function signOut() {
     localStorage.removeItem('sih_access_token')
     setToken('')
@@ -160,6 +164,7 @@ export function App() {
     setSelected(null)
     setEditing(null)
     setChallenges([])
+    setSection('overview')
     navigate('/')
   }
 
@@ -168,6 +173,7 @@ export function App() {
       localStorage.removeItem('sih_access_token')
       setToken('')
       setCurrentUser(null)
+      setSection('overview')
       navigate('/login')
     }
     window.addEventListener('sih:auth-expired', onExpired)
@@ -184,225 +190,108 @@ export function App() {
         initialMode={pathname === '/register' ? 'register' : 'login'}
         onAuthenticated={(nextToken, roles) => {
           setToken(nextToken)
-          setView(defaultViewForRoles(roles))
-          navigate('/dashboard')
+          setSection('overview')
+          navigate(dashboardPathForRole(primaryRoleForUser(roles)))
         }}
         onNavigate={navigate}
       />
     )
   }
 
-  const canCreate = Boolean(!currentUser || currentUser.roles.includes('CITIZEN'))
-  const canReview = Boolean(
-    currentUser?.roles.some((role) => role === 'GOVERNMENT_REVIEWER' || role === 'PLATFORM_ADMIN'),
-  )
-  const isAdmin = Boolean(currentUser?.roles.includes('PLATFORM_ADMIN'))
+  const activeRole = primaryRoleForUser(currentUser?.roles)
+  const roleMeta = ROLE_META[activeRole]
+  const requestedRole = roleFromDashboardPath(pathname)
+  const effectiveRole = requestedRole ?? activeRole
+  const effectiveMeta = ROLE_META[effectiveRole]
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#top">
-          <span className="brand-mark small">SC</span>
-          <span>
-            Challenge<span className="brand-light"> Commons</span>
-          </span>
-        </a>
-        <nav>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'community' && !mine ? 'active' : ''}`}
-            onClick={() => {
-              setView('community')
-              setMine(false)
-              setPage(1)
-              document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' })
-            }}
-          >
-            Discover
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'community' && mine ? 'active' : ''}`}
-            onClick={() => {
-              setView('community')
-              setMine(true)
-              setPage(1)
-              document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' })
-            }}
-          >
-            My Challenges
-          </button>
-          {canReview && (
-            <button
-              type="button"
-              className={`nav-btn ${view === 'government' ? 'active' : ''}`}
-              onClick={() => setView('government')}
-            >
-              Review Queue
-            </button>
-          )}
-          <button
-            type="button"
-            className={`nav-btn ${view === 'universities' ? 'active' : ''}`}
-            onClick={() => setView('universities')}
-          >
-            Universities
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'students' ? 'active' : ''}`}
-            onClick={() => setView('students')}
-          >
-            Students
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'mentors' ? 'active' : ''}`}
-            onClick={() => setView('mentors')}
-          >
-            Mentors
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'teams' ? 'active' : ''}`}
-            onClick={() => setView('teams')}
-          >
-            Teams
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'industry' ? 'active' : ''}`}
-            onClick={() => setView('industry')}
-          >
-            Industry
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'projects' ? 'active' : ''}`}
-            onClick={() => setView('projects')}
-          >
-            Projects
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${view === 'analytics' ? 'active' : ''}`}
-            onClick={() => setView('analytics')}
-          >
-            Analytics
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              className={`nav-btn ${view === 'monitoring' ? 'active' : ''}`}
-              onClick={() => setView('monitoring')}
-            >
-              Monitoring
-            </button>
-          )}
-          <a
-            href="#submit"
-            onClick={() => {
-              setView('community')
-            }}
-          >
-            Submit a challenge
-          </a>
-        </nav>
-        <div className="topbar-user">
-          <button
-            type="button"
-            className="bell-btn"
-            title="Notifications"
-            onClick={() => setView('notifications')}
-          >
-            🔔
-            {unreadCount > 0 && <span className="bell-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
-          </button>
-          {currentUser && (
-            <span className="user-pill" title={currentUser.roles.join(', ')}>
-              {currentUser.name ?? currentUser.email}
-            </span>
-          )}
-          <button type="button" className="avatar" title="Sign out" onClick={signOut}>
-            ↗
-          </button>
-        </div>
-      </header>
+  function handleSelectSection(next: DashboardSectionId) {
+    if (next === 'my-challenges') {
+      setMine(true)
+      setPage(1)
+    } else if (next === 'explore' || next === 'validated') {
+      setMine(false)
+      setPage(1)
+    }
+    setSection(next)
+  }
 
-      <main id="top">
-        <section className="hero">
-          <div className="hero-copy">
-            <p className="eyebrow">GOOD IDEAS START WITH A REAL PROBLEM</p>
-            <h1>
-              What could be better
-              <br />
-              in your community?
-            </h1>
-            <p>Put the challenges people live with every day in front of the people ready to solve them.</p>
-            <a className="hero-cta" href="#submit">
-              Share a challenge <span>↘</span>
-            </a>
-          </div>
-          <div className="hero-art" aria-hidden="true">
-            <div className="orbit orbit-one" />
-            <div className="orbit orbit-two" />
-            <div className="sun" />
-            <div className="art-card">
-              <span>LOCAL SIGNAL</span>
-              <strong>
-                Better water.
-                <br />
-                Safer streets.
-                <br />A brighter future.
-              </strong>
-              <i>↗</i>
-            </div>
-            <span className="art-dot dot-a" />
-            <span className="art-dot dot-b" />
-          </div>
-          <div className="hero-foot">
-            <span>
-              01 <i /> EVERY VOICE COUNTS
-            </span>
-            <span>BUILT FOR SHARED PROGRESS</span>
-          </div>
-        </section>
-
-        <ErrorBoundary>
-        {view === 'government' && canReview ? (
-          <GovernmentDashboard token={token} categories={categories} />
-        ) : view === 'monitoring' && isAdmin ? (
-          <SystemMonitoringDashboard token={token} />
-        ) : view === 'universities' ? (
-          <UniversityDirectory token={token} currentUser={currentUser} />
-        ) : view === 'students' ? (
-          <StudentPortal token={token} currentUser={currentUser} />
-        ) : view === 'mentors' ? (
-          <MentorPortal token={token} currentUser={currentUser} />
-        ) : view === 'teams' ? (
-          <TeamsHub token={token} currentUser={currentUser} />
-        ) : view === 'industry' ? (
-          <IndustryPortal token={token} currentUser={currentUser} />
-        ) : view === 'projects' ? (
-          <ProjectsPortal token={token} currentUser={currentUser} />
-        ) : view === 'analytics' ? (
-          <AnalyticsDashboard token={token} currentUser={currentUser} />
-        ) : view === 'notifications' ? (
-          <NotificationCenter
+  function renderOverview() {
+    switch (effectiveRole) {
+      case 'GOVERNMENT_REVIEWER':
+        return <GovernmentOverview token={token} onNavigateSection={handleSelectSection} />
+      case 'UNIVERSITY_ADMIN':
+        return <UniversityOverview token={token} onNavigateSection={handleSelectSection} />
+      case 'STUDENT':
+        return (
+          <StudentOverview
             token={token}
-            onUnreadCountChange={setUnreadCount}
-            onNavigate={(target) => {
-              setView(target.view)
-              if (target.challengeId) {
-                void openChallenge(target.challengeId)
-              }
-            }}
+            user={currentUser}
+            onNavigateSection={handleSelectSection}
+            onOpenChallenge={(id) => void openChallenge(id)}
           />
-        ) : (
-          <section id="discover" className="content-grid">
+        )
+      case 'FACULTY_MENTOR':
+        return <MentorOverview token={token} onNavigateSection={handleSelectSection} />
+      case 'INDUSTRY_PARTNER':
+        return <IndustryOverview token={token} onNavigateSection={handleSelectSection} />
+      case 'PLATFORM_ADMIN':
+        return <AdminOverview token={token} onNavigateSection={handleSelectSection} />
+      case 'CITIZEN':
+      default:
+        return (
+          <CitizenOverview
+            token={token}
+            user={currentUser}
+            onNavigateSection={handleSelectSection}
+            onOpenChallenge={(id) => void openChallenge(id)}
+          />
+        )
+    }
+  }
+
+  function renderSection() {
+    if (!currentUser) {
+      return <LoadingState message="Loading your verified workspace…" />
+    }
+
+    switch (section) {
+      case 'overview':
+        return renderOverview()
+      case 'submit':
+        return (
+          <section className="db-overview">
+            <DashboardPageHeader
+              eyebrow="CITIZEN INTAKE"
+              title="Submit a Societal Challenge"
+              subtitle="Provide clear location, urgency, and context for government review."
+            />
+            <SubmitChallenge
+              token={token}
+              categories={categories}
+              storageStatus={storageStatus}
+              canCreate={currentUser.roles.includes('CITIZEN')}
+              onSubmitted={(message) => {
+                setMine(true)
+                setPage(1)
+                setNotice(message)
+                setSection('my-challenges')
+                void loadChallenges()
+              }}
+            />
+          </section>
+        )
+      case 'my-challenges':
+      case 'explore':
+      case 'validated':
+        return (
+          <section className="db-overview">
+            {notice && <div className="notice success">{notice}</div>}
             <ChallengeList
               challenges={challenges}
               categories={categories}
+              busy={busy}
+              error={error}
+              notice={notice}
               mine={mine}
               query={query}
               categoryId={categoryId}
@@ -411,9 +300,6 @@ export function App() {
               filterLocation={filterLocation}
               page={page}
               pages={pages}
-              busy={busy}
-              error={error}
-              notice={notice}
               onToggleMine={(value) => {
                 setMine(value)
                 setPage(1)
@@ -441,28 +327,142 @@ export function App() {
               onPageChange={setPage}
               onOpenChallenge={(id) => void openChallenge(id)}
             />
-
-            <SubmitChallenge
-              token={token}
-              categories={categories}
-              storageStatus={storageStatus}
-              canCreate={canCreate}
-              onSubmitted={(message) => {
-                setMine(true)
-                setPage(1)
-                setNotice(message)
-                void loadChallenges()
-              }}
-            />
           </section>
-        )}
-        </ErrorBoundary>
+        )
+      case 'review-queue':
+      case 'priority':
+      case 'review-history':
+        return (
+          <RoleGuard
+            userRoles={currentUser.roles}
+            allowedRoles={['GOVERNMENT_REVIEWER', 'PLATFORM_ADMIN']}
+            onReturn={() => {
+              setSection('overview')
+              navigate(dashboardPathForRole(activeRole))
+            }}
+          >
+            <GovernmentDashboard token={token} categories={categories} />
+          </RoleGuard>
+        )
+      case 'university-profile':
+      case 'members':
+        return <UniversityDirectory token={token} currentUser={currentUser} />
+      case 'students':
+        return <StudentPortal token={token} currentUser={currentUser} />
+      case 'mentors':
+        return <MentorPortal token={token} currentUser={currentUser} />
+      case 'teams':
+        return <TeamsHub token={token} currentUser={currentUser} />
+      case 'industry':
+        return <IndustryPortal token={token} currentUser={currentUser} />
+      case 'projects':
+      case 'proposals':
+      case 'milestones':
+        return <ProjectsPortal token={token} currentUser={currentUser} />
+      case 'analytics':
+        return <GovernmentDashboard token={token} categories={categories} />
+      case 'admin-users':
+        return (
+          <RoleGuard
+            userRoles={currentUser.roles}
+            allowedRoles={['PLATFORM_ADMIN']}
+            onReturn={() => {
+              setSection('overview')
+              navigate(dashboardPathForRole(activeRole))
+            }}
+          >
+            <AdminUsersPanel token={token} currentUserId={currentUser.id} />
+          </RoleGuard>
+        )
+      case 'monitoring':
+        return (
+          <RoleGuard
+            userRoles={currentUser.roles}
+            allowedRoles={['PLATFORM_ADMIN']}
+            onReturn={() => {
+              setSection('overview')
+              navigate(dashboardPathForRole(activeRole))
+            }}
+          >
+            <SystemMonitoringDashboard token={token} />
+          </RoleGuard>
+        )
+      case 'notifications':
+        return (
+          <NotificationCenter
+            token={token}
+            onUnreadCountChange={setUnreadCount}
+            onNavigate={(target) => {
+              if (target.challengeId) {
+                void openChallenge(target.challengeId)
+              } else if (target.view === 'projects') {
+                setSection('projects')
+              } else {
+                setSection('overview')
+              }
+            }}
+          />
+        )
+      case 'profile':
+        return (
+          <section className="db-overview">
+            <DashboardPageHeader
+              eyebrow="ACCOUNT PROFILE"
+              title={currentUser.name ?? 'User Profile'}
+              subtitle="Verified account identity and assigned platform role."
+            />
+            <div className="chart-card">
+              <ul className="attachment-list">
+                <li>
+                  <span>Email</span>
+                  <strong>{currentUser.email}</strong>
+                </li>
+                <li>
+                  <span>Status</span>
+                  <strong className="status status-approved">{currentUser.status}</strong>
+                </li>
+                <li>
+                  <span>Assigned Roles</span>
+                  <strong>{currentUser.roles.join(', ')}</strong>
+                </li>
+              </ul>
+            </div>
+          </section>
+        )
+      default:
+        return renderOverview()
+    }
+  }
 
-        <footer>
-          <span>A PLATFORM FOR SHARED PROGRESS</span>
-          <span>LOCAL KNOWLEDGE. COLLECTIVE ACTION.</span>
-        </footer>
-      </main>
+  return (
+    <>
+      <DashboardLayout
+        user={currentUser}
+        roleLabel={effectiveMeta.label}
+        navItems={roleMeta.nav}
+        activeSection={section}
+        unreadCount={unreadCount}
+        onSelectSection={handleSelectSection}
+        onNavigateHome={() => navigate('/')}
+        onSignOut={signOut}
+      >
+        <ErrorBoundary>
+          {requestedRole ? (
+            <RoleGuard
+              userRoles={currentUser?.roles}
+              allowedRoles={[requestedRole]}
+              onReturn={() => {
+                setSection('overview')
+                navigate(dashboardPathForRole(activeRole))
+              }}
+            >
+              {renderSection()}
+            </RoleGuard>
+          ) : (
+            renderSection()
+          )}
+        </ErrorBoundary>
+      </DashboardLayout>
 
       {selected && !editing && (
         <ChallengeDetailModal
@@ -478,7 +478,7 @@ export function App() {
           }}
           onResubmitted={(updated) => {
             setSelected(updated)
-            setNotice('Challenge resubmitted for government review.')
+            setNotice('Challenge resubmitted.')
             void loadChallenges()
           }}
         />
@@ -498,6 +498,6 @@ export function App() {
           }}
         />
       )}
-    </div>
+    </>
   )
 }
