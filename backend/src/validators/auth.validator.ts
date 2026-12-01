@@ -33,7 +33,7 @@ export const loginSchema = z
   .object({
     email: emailSchema,
     password: bcryptPasswordSchema.min(1),
-    role: z.enum(LOGIN_ROLES),
+    role: z.enum(LOGIN_ROLES).optional(),
   })
   .strict();
 
@@ -50,9 +50,25 @@ export const resendOtpSchema = z
   })
   .strict();
 
+export const forgotPasswordSchema = z
+  .object({
+    email: emailSchema,
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    email: emailSchema,
+    otp: z.string().trim().regex(/^\d{6}$/, "Reset code must be a 6-digit code."),
+    newPassword: bcryptPasswordSchema.min(12),
+  })
+  .strict();
+
 export type PublicRegisterRole = (typeof PUBLIC_REGISTER_ROLES)[number];
 export type LoginRole = (typeof LOGIN_ROLES)[number];
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type VerifyEmailOtpInput = z.infer<typeof verifyEmailOtpSchema>;
 export type ResendOtpInput = z.infer<typeof resendOtpSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

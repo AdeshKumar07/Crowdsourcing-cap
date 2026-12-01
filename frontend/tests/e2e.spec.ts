@@ -42,11 +42,12 @@ test.describe('SIH26043 Public Landing, Auth Routing & Role-Based Dashboard E2E'
     await expect(page.getByLabel('Select your role')).toBeVisible()
     await expect(page.locator('select option[value="PLATFORM_ADMIN"]')).toHaveCount(0)
 
-    // 4. /login signs in QA citizen account with Citizen role and redirects to /dashboard/citizen
+    // 4. /login signs in QA citizen account without role dropdown (uses registered role) and shows Forgot password
     await page.goto('/login')
     await expect(page.locator('.auth-card h1')).toBeVisible()
+    await expect(page.getByLabel('Sign in as')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible()
     await page.fill('input[type="email"]', 'qa-auth-20261130@example.test')
-    await page.selectOption('select', 'CITIZEN')
     await page.fill('input[type="password"]', 'QaAuthTest!20261130')
     await page.click('button[type="submit"]')
 

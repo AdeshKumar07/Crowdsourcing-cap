@@ -3,7 +3,9 @@ import {
   getSafeUser,
   loginUser,
   registerUser,
+  requestPasswordReset,
   resendVerificationOtp,
+  resetPasswordWithOtp,
   verifyEmailOtp,
 } from "../services/auth.service.js";
 import {
@@ -14,9 +16,11 @@ import {
   RoleMismatchError,
 } from "../services/auth.errors.js";
 import {
+  forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resendOtpSchema,
+  resetPasswordSchema,
   verifyEmailOtpSchema,
 } from "../validators/auth.validator.js";
 
@@ -48,6 +52,26 @@ export async function resendOtpHandler(request: Request, response: Response): Pr
   response.status(200).json({
     message: "If an unverified account exists for this email, a new verification OTP has been sent.",
   });
+}
+
+export async function forgotPasswordHandler(request: Request, response: Response): Promise<void> {
+  await requestPasswordReset(forgotPasswordSchema.parse(request.body));
+  response.status(200).json({
+    message: "If an active account exists for this email, a unique password reset code has been sent.",
+  });
+}
+
+export async function resetPasswordHandler(request: Request, response: Response): Promise<void> {
+  try {
+    await resetPasswordWithOtp(resetPasswordSchema.parse(request.body));
+    response.status(200).json({ message: "Password updated successfully. You can now sign in." });
+  } catch (error) {
+    if (error instanceof InvalidOtpError) {
+      response.status(400).json({ error: { message: error.message } });
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function login(request: Request, response: Response): Promise<void> {

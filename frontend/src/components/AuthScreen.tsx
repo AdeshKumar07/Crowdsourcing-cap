@@ -8,6 +8,8 @@ type Props = {
   onNavigate?: (path: string) => void
 }
 
+type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset'
+
 const PUBLIC_ROLES: { code: Exclude<AppRoleCode, 'PLATFORM_ADMIN'>; label: string; description: string }[] = [
   { code: 'CITIZEN', label: 'Citizen', description: 'Submit and track societal challenges.' },
   { code: 'STUDENT', label: 'Student', description: 'Join teams and develop solutions.' },
@@ -21,20 +23,16 @@ const PUBLIC_ROLES: { code: Exclude<AppRoleCode, 'PLATFORM_ADMIN'>; label: strin
   { code: 'INDUSTRY_PARTNER', label: 'Industry Partner', description: 'Support innovation through expertise and resources.' },
 ]
 
-const LOGIN_ROLES: { code: AppRoleCode; label: string; description: string }[] = [
-  ...PUBLIC_ROLES,
-  { code: 'PLATFORM_ADMIN', label: 'Platform Administrator', description: 'Manage platform governance and monitoring.' },
-]
-
 export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate }: Props) {
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'verify'>(initialMode)
+  const [authMode, setAuthMode] = useState<AuthMode>(initialMode)
   const [authError, setAuthError] = useState('')
   const [authNotice, setAuthNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
-  const [selectedRole, setSelectedRole] = useState<AppRoleCode | ''>('')
+  const [selectedRole, setSelectedRole] = useState<Exclude<AppRoleCode, 'PLATFORM_ADMIN'> | ''>('')
   const [otp, setOtp] = useState('')
   const [needsVerifyShortcut, setNeedsVerifyShortcut] = useState(false)
 
@@ -45,8 +43,7 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
     setNeedsVerifyShortcut(false)
   }, [initialMode])
 
-  const roleOptions = authMode === 'register' ? PUBLIC_ROLES : LOGIN_ROLES
-  const selectedRoleInfo = roleOptions.find((item) => item.code === selectedRole)
+  const selectedRoleInfo = PUBLIC_ROLES.find((item) => item.code === selectedRole)
 
   async function handleResendOtp() {
     if (!email) {
@@ -104,8 +101,53 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
       return
     }
 
-    if (!selectedRole) {
-      setAuthError(authMode === 'register' ? 'Please select your role to create an account.' : 'Please select a role to sign in.')
+    if (authMode === 'forgot') {
+      setBusy(true)
+      try {
+        const res = await api<{ message: string }>('/api/auth/forgot-password', '', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        })
+        setAuthNotice(res.message)
+        setAuthMode('reset')
+        setOtp('')
+        setPassword('')
+        setConfirmPassword('')
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Unable to send password reset code.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (authMode === 'reset') {
+      if (password !== confirmPassword) {
+        setAuthError('Passwords do not match.')
+        return
+      }
+      setBusy(true)
+      try {
+        const res = await api<{ message: string }>('/api/auth/reset-password', '', {
+          method: 'POST',
+          body: JSON.stringify({ email, otp, newPassword: password }),
+        })
+        setAuthNotice(res.message)
+        setAuthMode('login')
+        setOtp('')
+        setPassword('')
+        setConfirmPassword('')
+        onNavigate?.('/login')
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Unable to reset password.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (authMode === 'register' && !selectedRole) {
+      setAuthError('Please select your role to create an account.')
       return
     }
 
@@ -128,7 +170,7 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
 
       const result = await api<{ accessToken: string; user: { roles: AppRoleCode[] } }>('/api/auth/login', '', {
         method: 'POST',
-        body: JSON.stringify({ email, password, role: selectedRole }),
+        body: JSON.stringify({ email, password }),
       })
       localStorage.setItem('sih_access_token', result.accessToken)
       onAuthenticated(result.accessToken, result.user.roles)
@@ -158,10 +200,11 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
         <div className="auth-tabs">
           <button
             type="button"
-            className={authMode === 'login' ? 'active' : ''}
+            className={authMode === 'login' || authMode === 'forgot' || authMode === 'reset' ? 'active' : ''}
             onClick={() => {
               setAuthMode('login')
               setAuthError('')
+              setAuthNotice('')
               setNeedsVerifyShortcut(false)
               onNavigate?.('/login')
             }}
@@ -176,7 +219,6 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
               setAuthError('')
               setAuthNotice('')
               setNeedsVerifyShortcut(false)
-              if (selectedRole === 'PLATFORM_ADMIN') setSelectedRole('')
               onNavigate?.('/register')
             }}
           >
@@ -206,6 +248,64 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
                 <span className="label-hint">Check your inbox (or spam folder) for the code from ChallengeCommons.</span>
               </label>
             </>
+          ) : authMode === 'forgot' ? (
+            <label>
+              Registered email address
+              <input
+                type="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+              />
+              <span className="label-hint">
+                We will send a unique one-time password reset code to this email address.
+              </span>
+            </label>
+          ) : authMode === 'reset' ? (
+            <>
+              <label>
+                Email address
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+              </label>
+              <label>
+                6-digit reset code
+                <input
+                  required
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  placeholder="Enter 6-digit code from email"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  autoComplete="one-time-code"
+                />
+              </label>
+              <label>
+                New password
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <span className="label-hint">Minimum 12 characters.</span>
+              </label>
+              <label>
+                Confirm new password
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+              </label>
+            </>
           ) : (
             <>
               {authMode === 'register' && (
@@ -218,29 +318,29 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
                 Email address
                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
               </label>
-              <label>
-                {authMode === 'register' ? 'Select your role' : 'Sign in as'}
-                <select
-                  required
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value as AppRoleCode | '')}
-                  aria-label={authMode === 'register' ? 'Select your role' : 'Sign in as'}
-                >
-                  <option value="">Select your role…</option>
-                  {roleOptions.map((role) => (
-                    <option key={role.code} value={role.code}>
-                      {role.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="label-hint">
-                  {selectedRoleInfo
-                    ? selectedRoleInfo.description
-                    : authMode === 'register'
-                      ? 'Choose how you want to participate in ChallengeCommons.'
-                      : 'Select the role associated with your account.'}
-                </span>
-              </label>
+              {authMode === 'register' && (
+                <label>
+                  Select your role
+                  <select
+                    required
+                    value={selectedRole}
+                    onChange={(e) => setSelectedRole(e.target.value as Exclude<AppRoleCode, 'PLATFORM_ADMIN'> | '')}
+                    aria-label="Select your role"
+                  >
+                    <option value="">Select your role…</option>
+                    {PUBLIC_ROLES.map((role) => (
+                      <option key={role.code} value={role.code}>
+                        {role.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="label-hint">
+                    {selectedRoleInfo
+                      ? selectedRoleInfo.description
+                      : 'Choose how you want to participate in ChallengeCommons.'}
+                  </span>
+                </label>
+              )}
               <label>
                 Password
                 <input
@@ -252,6 +352,23 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
                   autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                 />
               </label>
+              {authMode === 'login' && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem' }}>
+                  <button
+                    type="button"
+                    className="text-toggle"
+                    style={{ fontSize: '0.82rem', padding: 0 }}
+                    onClick={() => {
+                      setAuthMode('forgot')
+                      setAuthError('')
+                      setAuthNotice('')
+                      setNeedsVerifyShortcut(false)
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
             </>
           )}
 
@@ -276,9 +393,13 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
               ? 'Please wait…'
               : authMode === 'verify'
                 ? 'Verify OTP & Continue'
-                : authMode === 'login'
-                  ? 'Sign in'
-                  : 'Send verification OTP'}{' '}
+                : authMode === 'forgot'
+                  ? 'Send unique reset code'
+                  : authMode === 'reset'
+                    ? 'Reset password & Sign in'
+                    : authMode === 'login'
+                      ? 'Sign in'
+                      : 'Send verification OTP'}{' '}
             <span>→</span>
           </button>
 
@@ -287,13 +408,29 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
               Didn&apos;t receive the code? Resend OTP
             </button>
           )}
+          {(authMode === 'forgot' || authMode === 'reset') && (
+            <button
+              type="button"
+              className="text-toggle"
+              disabled={busy}
+              onClick={() => {
+                setAuthMode('login')
+                setAuthError('')
+                setAuthNotice('')
+              }}
+            >
+              ← Back to Sign in
+            </button>
+          )}
         </form>
         <p className="tiny muted">
           {authMode === 'verify'
             ? 'Verification codes expire after 10 minutes.'
-            : authMode === 'register'
-              ? 'Email OTP verification is required before your account becomes active.'
-              : 'Role selection is verified against your account permissions.'}
+            : authMode === 'forgot' || authMode === 'reset'
+              ? 'Reset codes are unique, single-use, and expire after 10 minutes.'
+              : authMode === 'register'
+                ? 'Email OTP verification is required before your account becomes active.'
+                : 'You will be signed in automatically with your registered account role.'}
         </p>
       </section>
     </main>

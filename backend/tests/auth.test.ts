@@ -5,8 +5,10 @@ import { hashPassword, signAccessToken } from "../src/utils/auth.js";
 import { registerSchema } from "../src/validators/auth.validator.js";
 
 const sendVerificationOtpEmailMock = vi.hoisted(() => vi.fn(async () => undefined));
+const sendPasswordResetOtpEmailMock = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../src/services/email.service.js", () => ({
   sendVerificationOtpEmail: sendVerificationOtpEmailMock,
+  sendPasswordResetOtpEmail: sendPasswordResetOtpEmailMock,
 }));
 
 const prisma = vi.hoisted(() => ({
@@ -20,6 +22,12 @@ const prisma = vi.hoisted(() => ({
   emailVerificationOtp: {
     updateMany: vi.fn(async () => ({ count: 0 })),
     create: vi.fn(async () => ({ id: "otp-id" })),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+  },
+  passwordResetOtp: {
+    updateMany: vi.fn(async () => ({ count: 0 })),
+    create: vi.fn(async () => ({ id: "reset-otp-id" })),
     findFirst: vi.fn(),
     update: vi.fn(),
   },
@@ -167,14 +175,17 @@ describe("authentication and authorization", () => {
     expect(response.body.error.message).toBe("Invalid email or password.");
   });
 
-  it("rejects missing role, role mismatch, and unapproved/inactive accounts, and supports PLATFORM_ADMIN login", async () => {
-    const missingRole = await request(app).post("/api/auth/login").send({
+  it("logs in without role selector using registered role, rejects role mismatch/inactive, and supports forgot/reset password", async () => {
+    const passwordHash = await hashPassword("Long secure password 123!");
+    prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, passwordHash });
+    prisma.user.update.mockResolvedValue({ id: userId });
+    const rolelessLogin = await request(app).post("/api/auth/login").send({
       email: "person@example.com",
       password: "Long secure password 123!",
     });
-    expect(missingRole.status).toBe(400);
+    expect(rolelessLogin.status).toBe(200);
+    expect(rolelessLogin.body.user.roles).toEqual(["CITIZEN"]);
 
-    const passwordHash = await hashPassword("Long secure password 123!");
     prisma.user.findUnique.mockResolvedValueOnce({ ...safeUser, passwordHash });
     const mismatch = await request(app).post("/api/auth/login").send({
       email: "person@example.com",
@@ -188,7 +199,6 @@ describe("authentication and authorization", () => {
     const inactive = await request(app).post("/api/auth/login").send({
       email: "person@example.com",
       password: "Long secure password 123!",
-      role: "CITIZEN",
     });
     expect(inactive.status).toBe(403);
 
@@ -201,10 +211,35 @@ describe("authentication and authorization", () => {
     const adminLogin = await request(app).post("/api/auth/login").send({
       email: "person@example.com",
       password: "Long secure password 123!",
-      role: "PLATFORM_ADMIN",
     });
     expect(adminLogin.status).toBe(200);
     expect(adminLogin.body.user.roles).toEqual(["PLATFORM_ADMIN"]);
+
+    prisma.user.findUnique.mockResolvedValueOnce({
+      id: userId,
+      email: "person@example.com",
+      status: "ACTIVE",
+      profile: { displayName: "Example Person" },
+    });
+    const forgotRes = await request(app).post("/api/auth/forgot-password").send({ email: "person@example.com" });
+    expect(forgotRes.status).toBe(200);
+    expect(sendPasswordResetOtpEmailMock).toHaveBeenCalledTimes(1);
+
+    const resetHash = createHash("sha256").update("person@example.com:654321").digest("hex");
+    prisma.user.findUnique.mockResolvedValueOnce({ id: userId, email: "person@example.com", emailVerifiedAt: new Date() });
+    prisma.passwordResetOtp.findFirst.mockResolvedValueOnce({
+      id: "reset-1",
+      otpHash: resetHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+      consumedAt: null,
+    });
+    const resetRes = await request(app).post("/api/auth/reset-password").send({
+      email: "person@example.com",
+      otp: "654321",
+      newPassword: "BrandNewSecurePassword123!",
+    });
+    expect(resetRes.status).toBe(200);
   });
 
   it("blocks login for unverified email and verifies 6-digit OTP + platform chatbot", async () => {

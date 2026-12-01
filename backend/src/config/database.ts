@@ -47,7 +47,14 @@ export function getPrisma(): PrismaClient {
     user: env.DB_USERNAME,
     password: env.DB_PASSWORD,
     max: env.DB_POOL_SIZE,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
     ssl: getDatabaseTlsOptions(),
+  });
+  pool.on("error", (err) => {
+    console.warn("PostgreSQL pool idle client error:", err.message);
   });
   prisma ??= new PrismaClient({ adapter: new PrismaPg(pool) });
   return prisma;

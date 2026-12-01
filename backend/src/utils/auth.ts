@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import type { AppRoleCode } from "../generated/prisma/enums.js";
 
-const SALT_ROUNDS = 12;
+const SALT_ROUNDS = 10;
 const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString("base64url"), SALT_ROUNDS);
 
 export async function hashPassword(password: string): Promise<string> {

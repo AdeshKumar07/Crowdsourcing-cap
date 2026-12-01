@@ -34,8 +34,8 @@ export class EmailNotVerifiedError extends Error {
 }
 
 export class InvalidOtpError extends Error {
-  constructor() {
-    super("Invalid or expired verification OTP.");
+  constructor(message = "Invalid or expired verification OTP.") {
+    super(message);
     this.name = "InvalidOtpError";
   }
 }

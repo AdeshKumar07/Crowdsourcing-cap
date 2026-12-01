@@ -154,8 +154,11 @@ export function App() {
   }, [token])
 
   useEffect(() => {
-    void loadChallenges()
-  }, [loadChallenges])
+    if (!token) return
+    if (section === 'my-challenges' || section === 'explore' || section === 'validated') {
+      void loadChallenges()
+    }
+  }, [token, section, loadChallenges])
 
   async function openChallenge(id: string) {
     try {

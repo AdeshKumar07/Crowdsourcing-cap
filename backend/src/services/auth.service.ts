@@ -1,12 +1,14 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { AppRoleCode, UserStatus } from "../generated/prisma/enums.js";
 import { getPrisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { hashPassword, signAccessToken, verifyPassword } from "../utils/auth.js";
 import type {
+  ForgotPasswordInput,
   LoginInput,
   RegisterInput,
   ResendOtpInput,
+  ResetPasswordInput,
   VerifyEmailOtpInput,
 } from "../validators/auth.validator.js";
 import {
@@ -17,7 +19,7 @@ import {
   InvalidOtpError,
   RoleMismatchError,
 } from "./auth.errors.js";
-import { sendVerificationOtpEmail } from "./email.service.js";
+import { sendPasswordResetOtpEmail, sendVerificationOtpEmail } from "./email.service.js";
 
 const publicUserSelect = {
   id: true,
@@ -266,13 +268,89 @@ export async function loginUser(input: LoginInput): Promise<{ user: SafeUser; ac
   }
 
   const roles = user.roles.map(({ role }) => role.code);
-  if (!roles.includes(input.role as AppRoleCode)) {
+  if (input.role && !roles.includes(input.role as AppRoleCode)) {
     throw new RoleMismatchError();
   }
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() }, select: { id: true } });
   const accessToken = signAccessToken(user.id, roles);
   return { user: toSafeUser(user), accessToken, tokenType: "Bearer", expiresIn: env.JWT_ACCESS_TOKEN_TTL };
+}
+
+export async function requestPasswordReset(input: ForgotPasswordInput): Promise<void> {
+  const prisma = getPrisma();
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true, email: true, status: true, profile: { select: { displayName: true } } },
+  });
+  if (!user || user.status !== UserStatus.ACTIVE) {
+    return;
+  }
+
+  const otp = String(randomInt(100000, 1000000));
+  const otpHash = hashOtp(user.email, otp);
+  const expiresAt = new Date(Date.now() + env.OTP_EXPIRY_MINUTES * 60_000);
+  const requestId = randomBytes(4).toString("hex").toUpperCase();
+
+  await prisma.passwordResetOtp.updateMany({
+    where: { userId: user.id, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  await prisma.passwordResetOtp.create({
+    data: { userId: user.id, email: user.email, otpHash, expiresAt },
+  });
+  await sendPasswordResetOtpEmail({
+    to: user.email,
+    name: user.profile?.displayName ?? "User",
+    otp,
+    requestId,
+    expiresInMinutes: env.OTP_EXPIRY_MINUTES,
+  });
+}
+
+export async function resetPasswordWithOtp(input: ResetPasswordInput): Promise<void> {
+  const prisma = getPrisma();
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true, email: true, emailVerifiedAt: true },
+  });
+  if (!user) {
+    throw new InvalidOtpError("Invalid or expired password reset code.");
+  }
+
+  const record = await prisma.passwordResetOtp.findFirst({
+    where: { userId: user.id, email: input.email, consumedAt: null },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!record || record.expiresAt <= new Date() || record.attempts >= 5) {
+    throw new InvalidOtpError("Invalid or expired password reset code.");
+  }
+
+  const candidateHash = Buffer.from(hashOtp(input.email, input.otp), "hex");
+  const expectedHash = Buffer.from(record.otpHash, "hex");
+  if (candidateHash.length !== expectedHash.length || !timingSafeEqual(candidateHash, expectedHash)) {
+    await prisma.passwordResetOtp.update({
+      where: { id: record.id },
+      data: { attempts: { increment: 1 } },
+    });
+    throw new InvalidOtpError("Invalid or expired password reset code.");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  await prisma.$transaction(async (tx) => {
+    await tx.passwordResetOtp.update({
+      where: { id: record.id },
+      data: { consumedAt: new Date() },
+    });
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+      },
+      select: { id: true },
+    });
+  });
 }
 
 export async function loadActiveAuthContext(userId: string): Promise<{ userId: string; roles: AppRoleCode[] } | null> {
