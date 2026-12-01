@@ -20,6 +20,7 @@ export type DashboardSectionId =
   | 'industry'
   | 'analytics'
   | 'admin-users'
+  | 'admin-categories'
   | 'monitoring'
   | 'notifications'
   | 'profile'
@@ -125,6 +126,7 @@ export const ROLE_META: Record<
     nav: [
       { id: 'overview', label: 'Command Center' },
       { id: 'admin-users', label: 'Users & Roles' },
+      { id: 'admin-categories', label: 'Categories' },
       { id: 'explore', label: 'All Challenges' },
       { id: 'review-queue', label: 'Challenge Governance' },
       { id: 'university-profile', label: 'Institutions' },

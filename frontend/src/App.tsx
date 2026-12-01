@@ -32,6 +32,7 @@ import {
   roleFromDashboardPath,
   type DashboardSectionId,
 } from './components/dashboard/roleNavigation'
+import { AdminCategoriesPanel } from './components/dashboards/AdminCategoriesPanel'
 import { AdminOverview } from './components/dashboards/AdminOverview'
 import { AdminUsersPanel } from './components/dashboards/AdminUsersPanel'
 import { CitizenOverview } from './components/dashboards/CitizenOverview'
@@ -402,6 +403,19 @@ export function App() {
             }}
           >
             <AdminUsersPanel token={token} currentUserId={currentUser.id} />
+          </RoleGuard>
+        )
+      case 'admin-categories':
+        return (
+          <RoleGuard
+            userRoles={currentUser.roles}
+            allowedRoles={['PLATFORM_ADMIN']}
+            onReturn={() => {
+              setSection('overview')
+              navigate(dashboardPathForRole(activeRole, currentUser.email))
+            }}
+          >
+            <AdminCategoriesPanel token={token} onCategoriesChanged={() => void loadMetadata()} />
           </RoleGuard>
         )
       case 'monitoring':

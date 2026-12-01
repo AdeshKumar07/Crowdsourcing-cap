@@ -88,4 +88,53 @@ describe("Admin user & role management RBAC (/api/admin/*)", () => {
       .send({ status: "SUSPENDED" });
     expect(selfSuspend.status).toBe(400);
   });
+
+  it("allows PLATFORM_ADMIN to list, create, and toggle challenge categories", async () => {
+    const adminId = "22222222-2222-4222-8222-222222222222";
+    const catId = "44444444-4444-4444-8444-444444444444";
+    vi.spyOn(authService, "loadActiveAuthContext").mockResolvedValue({ userId: adminId, roles: ["PLATFORM_ADMIN"] });
+
+    vi.spyOn(databaseConfig, "getPrisma").mockReturnValue({
+      challengeCategory: {
+        findMany: vi.fn(async () => [
+          { id: catId, name: "Rural Access", slug: "rural-access", description: null, isActive: true, createdAt: new Date() },
+        ]),
+        findUnique: vi.fn(async ({ where }: { where: { id?: string; slug?: string } }) =>
+          where.id === catId ? { id: catId } : null,
+        ),
+        create: vi.fn(async ({ data }: { data: { name: string; slug: string; description: string | null; isActive: boolean } }) => ({
+          id: catId,
+          ...data,
+          createdAt: new Date(),
+        })),
+        update: vi.fn(async ({ data }: { data: { isActive?: boolean } }) => ({
+          id: catId,
+          name: "Rural Access",
+          slug: "rural-access",
+          description: null,
+          isActive: data.isActive ?? false,
+          createdAt: new Date(),
+        })),
+      },
+    } as never);
+
+    const adminToken = signAccessToken(adminId, ["PLATFORM_ADMIN"]);
+    const listRes = await request(app).get("/api/admin/categories").set("Authorization", `Bearer ${adminToken}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data).toHaveLength(1);
+
+    const createRes = await request(app)
+      .post("/api/admin/categories")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ name: "Clean Tech", description: "Clean energy projects" });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.slug).toBe("clean-tech");
+
+    const toggleRes = await request(app)
+      .patch(`/api/admin/categories/${catId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ isActive: false });
+    expect(toggleRes.status).toBe(200);
+    expect(toggleRes.body.data.isActive).toBe(false);
+  });
 });

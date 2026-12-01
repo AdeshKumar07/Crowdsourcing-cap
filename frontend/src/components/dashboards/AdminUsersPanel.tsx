@@ -24,6 +24,9 @@ export function AdminUsersPanel({ token, currentUserId }: { token: string; curre
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState<string>('ALL')
+  const [statusFilter, setStatusFilter] = useState<string>('ALL')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -74,6 +77,14 @@ export function AdminUsersPanel({ token, currentUserId }: { token: string; curre
 
   if (loading) return <LoadingState message="Loading user accounts…" />
 
+  const q = searchQuery.trim().toLowerCase()
+  const filteredUsers = users.filter((u) => {
+    if (roleFilter !== 'ALL' && !u.roles.includes(roleFilter as AppRoleCode)) return false
+    if (statusFilter !== 'ALL' && u.status !== statusFilter) return false
+    if (q && !(u.email.toLowerCase().includes(q) || (u.name ?? '').toLowerCase().includes(q))) return false
+    return true
+  })
+
   return (
     <section className="db-overview">
       <DashboardPageHeader
@@ -90,18 +101,44 @@ export function AdminUsersPanel({ token, currentUserId }: { token: string; curre
       {error && <ErrorState message={error} onRetry={() => void load()} />}
       {notice && <div className="notice success">{notice}</div>}
 
+      <div className="filters" style={{ marginBottom: '0.85rem' }}>
+        <label className="search-box">
+          <span>⌕</span>
+          <input
+            aria-label="Search users"
+            placeholder="Search by name or email…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </label>
+        <select aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+          <option value="ALL">All roles ({users.length})</option>
+          {ALL_ROLES.map((role) => (
+            <option key={role} value={role}>
+              {role}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="ALL">All statuses</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="SUSPENDED">SUSPENDED</option>
+          <option value="DEACTIVATED">DEACTIVATED</option>
+        </select>
+      </div>
+
       <div className="chart-card db-table-wrap">
         <table className="db-table">
           <thead>
             <tr>
-              <th>User</th>
+              <th>User ({filteredUsers.length})</th>
               <th>Status</th>
               <th>Assigned Role</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => {
+            {filteredUsers.map((u) => {
               const isSelf = u.id === currentUserId
               return (
                 <tr key={u.id}>

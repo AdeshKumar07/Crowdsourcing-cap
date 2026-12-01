@@ -70,6 +70,7 @@ challengeRouter.use(authenticate);
 challengeRouter.get("/categories", async (_request, response, next) => {
   try {
     const categories = await getPrisma().challengeCategory.findMany({ where: { isActive: true }, select: { id: true, name: true, slug: true, description: true }, orderBy: { name: "asc" } });
+    response.set("Cache-Control", "public, max-age=300");
     response.json({ data: categories });
   } catch (error) { next(error); }
 });

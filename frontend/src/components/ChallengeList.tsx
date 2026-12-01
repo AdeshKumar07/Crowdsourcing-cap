@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { Category, Challenge } from '../types'
 
 type Props = {
@@ -50,6 +51,29 @@ export function ChallengeList({
   onPageChange,
   onOpenChallenge,
 }: Props) {
+  const [draftQuery, setDraftQuery] = useState(query)
+  const [draftLocation, setDraftLocation] = useState(filterLocation)
+
+  useEffect(() => {
+    setDraftQuery(query)
+  }, [query])
+
+  useEffect(() => {
+    setDraftLocation(filterLocation)
+  }, [filterLocation])
+
+  useEffect(() => {
+    if (draftQuery === query) return
+    const timer = window.setTimeout(() => onQueryChange(draftQuery), 300)
+    return () => window.clearTimeout(timer)
+  }, [draftQuery, query, onQueryChange])
+
+  useEffect(() => {
+    if (draftLocation === filterLocation) return
+    const timer = window.setTimeout(() => onLocationChange(draftLocation), 300)
+    return () => window.clearTimeout(timer)
+  }, [draftLocation, filterLocation, onLocationChange])
+
   return (
     <div className="feed-column">
       <div className="section-heading">
@@ -67,7 +91,7 @@ export function ChallengeList({
       <div className="filters">
         <label className="search-box">
           <span>⌕</span>
-          <input placeholder="Search problems, places or ideas…" value={query} onChange={(e) => onQueryChange(e.target.value)} />
+          <input placeholder="Search problems, places or ideas…" value={draftQuery} onChange={(e) => setDraftQuery(e.target.value)} />
         </label>
         <select value={categoryId} onChange={(e) => onCategoryChange(e.target.value)}>
           <option value="">All categories</option>
@@ -96,7 +120,7 @@ export function ChallengeList({
             </option>
           ))}
         </select>
-        <input aria-label="Filter by location" placeholder="City or region" value={filterLocation} onChange={(e) => onLocationChange(e.target.value)} />
+        <input aria-label="Filter by location" placeholder="City or region" value={draftLocation} onChange={(e) => setDraftLocation(e.target.value)} />
       </div>
 
       {error && <div className="notice error">{error}</div>}

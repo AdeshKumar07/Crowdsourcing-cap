@@ -34,6 +34,13 @@ const CONTROL_MODULES: ControlModule[] = [
     actionLabel: 'Manage Users',
   },
   {
+    id: 'admin-categories',
+    badge: 'TAXONOMY',
+    title: 'Challenge Categories',
+    description: 'Create new challenge categories and activate or disable categories used across submissions.',
+    actionLabel: 'Manage Categories',
+  },
+  {
     id: 'explore',
     badge: 'CHALLENGE DIRECTORY',
     title: 'All Societal Challenges',

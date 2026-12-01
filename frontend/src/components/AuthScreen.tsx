@@ -34,6 +34,7 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
   const [displayName, setDisplayName] = useState('')
   const [selectedRole, setSelectedRole] = useState<Exclude<AppRoleCode, 'PLATFORM_ADMIN'> | ''>('')
   const [otp, setOtp] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [needsVerifyShortcut, setNeedsVerifyShortcut] = useState(false)
 
   useEffect(() => {
@@ -284,20 +285,32 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
               </label>
               <label>
                 New password
-                <input
-                  type="password"
-                  required
-                  minLength={12}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={12}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                    style={{ width: '100%', paddingRight: '4.2rem' }}
+                  />
+                  <button
+                    type="button"
+                    className="text-toggle"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    style={{ position: 'absolute', right: '0.65rem', fontSize: '0.8rem', padding: '0.2rem 0.35rem' }}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
                 <span className="label-hint">Minimum 12 characters.</span>
               </label>
               <label>
                 Confirm new password
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   minLength={12}
                   value={confirmPassword}
@@ -343,14 +356,26 @@ export function AuthScreen({ onAuthenticated, initialMode = 'login', onNavigate 
               )}
               <label>
                 Password
-                <input
-                  type="password"
-                  required
-                  minLength={authMode === 'register' ? 12 : 1}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={authMode === 'register' ? 12 : 1}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                    style={{ width: '100%', paddingRight: '4.2rem' }}
+                  />
+                  <button
+                    type="button"
+                    className="text-toggle"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    style={{ position: 'absolute', right: '0.65rem', fontSize: '0.8rem', padding: '0.2rem 0.35rem' }}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </label>
               {authMode === 'login' && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem' }}>

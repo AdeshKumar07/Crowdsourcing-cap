@@ -133,3 +133,59 @@ export async function updateAdminUserRoles(targetUserId: string, actorUserId: st
     roles: updated.roles.map(({ role }) => role.code),
   };
 }
+
+function toCategorySlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 120);
+}
+
+export async function listAdminCategories() {
+  return getPrisma().challengeCategory.findMany({
+    select: { id: true, name: true, slug: true, description: true, isActive: true, createdAt: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function createAdminCategory(input: { name: string; description?: string | undefined }) {
+  const prisma = getPrisma();
+  const slug = toCategorySlug(input.name);
+  if (!slug) {
+    throw new AdminBadRequestError("Category name must contain letters or numbers.");
+  }
+  const existing = await prisma.challengeCategory.findUnique({ where: { slug }, select: { id: true } });
+  if (existing) {
+    throw new AdminBadRequestError("A category with this name/slug already exists.");
+  }
+  return prisma.challengeCategory.create({
+    data: {
+      name: input.name,
+      slug,
+      description: input.description ?? null,
+      isActive: true,
+    },
+    select: { id: true, name: true, slug: true, description: true, isActive: true, createdAt: true },
+  });
+}
+
+export async function updateAdminCategory(
+  categoryId: string,
+  input: { name?: string | undefined; description?: string | null | undefined; isActive?: boolean | undefined },
+) {
+  const prisma = getPrisma();
+  const existing = await prisma.challengeCategory.findUnique({ where: { id: categoryId }, select: { id: true } });
+  if (!existing) throw new AdminNotFoundError("Category not found.");
+
+  return prisma.challengeCategory.update({
+    where: { id: categoryId },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+    },
+    select: { id: true, name: true, slug: true, description: true, isActive: true, createdAt: true },
+  });
+}

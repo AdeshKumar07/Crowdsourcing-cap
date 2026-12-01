@@ -706,6 +706,37 @@ export function updateAdminUserRoles(token: string, userId: string, roles: impor
   })
 }
 
+export interface AdminCategoryItem {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  isActive: boolean
+  createdAt: string
+}
+
+export function fetchAdminCategories(token: string) {
+  return api<{ data: AdminCategoryItem[] }>('/api/admin/categories', token)
+}
+
+export function createAdminCategory(token: string, payload: { name: string; description?: string }) {
+  return api<{ data: AdminCategoryItem }>('/api/admin/categories', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateAdminCategory(
+  token: string,
+  categoryId: string,
+  payload: { name?: string; description?: string | null; isActive?: boolean },
+) {
+  return api<{ data: AdminCategoryItem }>(`/api/admin/categories/${categoryId}`, token, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
 
 export function sendAssistantMessage(payload: {
   message: string
